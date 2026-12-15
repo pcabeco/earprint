@@ -8,15 +8,12 @@ You need: a Spotify Premium account (Spotify requires the developer app's owner 
 
 ## 1. Put the app online with GitHub Pages
 
-1. Go to https://github.com/new
-   - Repository name: `earprint`
-   - Visibility: **Public** (free GitHub Pages needs a public repo; only the app's code goes there, never your listening data)
-   - Click **Create repository**.
-2. On the new repo page, click **uploading an existing file**, drag in these 6 files, then press **Commit changes**:
-   `index.html`, `manifest.webmanifest`, `icon-180.png`, `icon-192.png`, `icon-512.png`, `SETUP.md`
-3. Go to **Settings → Pages**. Under *Build and deployment*, set Source to **Deploy from a branch**, Branch **main**, folder **/ (root)**, then **Save**.
-4. After a minute or two, the page shows your address:
-   `https://YOUR-GITHUB-USERNAME.github.io/earprint/`
+The code lives in the public repository https://github.com/pcabeco/earprint (only the app's code is there, never your listening data).
+
+1. Go to https://github.com/pcabeco/earprint/settings/pages
+2. Under *Build and deployment*, set Source to **Deploy from a branch**, Branch **main**, folder **/ (root)**, then **Save**.
+3. After a minute or two, the app is live at:
+   **https://pcabeco.github.io/earprint/**
 
 ## 2. Create your Spotify developer app
 
@@ -25,7 +22,7 @@ You need: a Spotify Premium account (Spotify requires the developer app's owner 
    - App name: `Earprint` (anything works)
    - App description: `Personal listening stats`
    - Redirect URIs: add **exactly** your address from step 1, with the slash at the end:
-     `https://YOUR-GITHUB-USERNAME.github.io/earprint/`
+     `https://pcabeco.github.io/earprint/`
      (Optional, for testing on your Mac: also add `http://127.0.0.1:8000/`)
    - Tick **Web API**, accept the terms, and **Save**.
 3. Open the app's **Settings** and copy the **Client ID** (32 letters and numbers). You don't need the Client Secret.
@@ -33,7 +30,7 @@ You need: a Spotify Premium account (Spotify requires the developer app's owner 
 
 ## 3. Install it on your iPhone
 
-1. Open your `https://…github.io/earprint/` address in **Safari**.
+1. Open your https://pcabeco.github.io/earprint/ address in **Safari**.
 2. Tap **Share → Add to Home Screen → Add**.
 3. Open **Earprint** from your home screen, paste the Client ID, then tap **Connect Spotify** and approve.
 
@@ -62,7 +59,7 @@ Your history lives on the phone where you imported it. In **Your whole story**:
 
 ## Updating the app later
 
-Replace `index.html` in the GitHub repo with a new version (**Add file → Upload files**, same name). Your phone picks it up the next time the app opens, and your saved history and login stay as they were.
+Edit the files in the `spotify-stats` folder on your Desktop and push them to GitHub (or upload the changed file on github.com with **Add file → Upload files**). Your phone picks it up the next time the app opens, and your saved history and login stay as they were.
 
 ## What Spotify no longer provides
 
