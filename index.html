@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Earprint</title>
+<meta name="description" content="A personal dashboard of your Spotify listening: top artists and songs, recent plays, your liked-songs library and your full listening history.">
+<meta name="theme-color" content="#15111c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Earprint">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#15111c;--panel:#211a2b;--line:#342a41;--ink:#f6f0e7;--mute:#ab9fb8;--acc:#ff5c7a;--sun:#ffc857;--mint:#7fe3c4;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;line-height:1.05;margin:0;font-weight:700}
+h2{font-size:clamp(26px,6vw,36px);margin-bottom:6px}
+h3{font-size:19px;margin:28px 0 10px}
+p{margin:0 0 12px}
+a{color:inherit}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+.wrap{max-width:1140px;margin:0 auto;padding:0 18px}
+.sub{color:var(--mute);margin:0 0 18px;font-size:15px}
+header{position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top);background:rgba(21,17,28,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.hd{display:flex;align-items:center;gap:10px;height:56px}
+.hd b{font:700 20px "Space Grotesk",sans-serif;flex:1}
+#upd{color:var(--mute);font-size:13px}
+.ib{width:44px;height:44px;border:0;background:none;display:grid;place-items:center;border-radius:50%}
+.ib svg{width:22px;height:22px}
+.spin svg{animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#ptr{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 56px);text-align:center;color:var(--mute);font-size:14px;transform:translateY(-60px);opacity:0;transition:transform .2s,opacity .2s;pointer-events:none;z-index:4}
+#ptr.on{opacity:1}
+.hero{position:relative;min-height:min(58vh,540px);display:flex;align-items:flex-end;overflow:hidden;background:hsl(var(--h) 42% 20%)}
+.hero>img,.heroph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.heroph{display:grid;place-items:center;font:700 min(48vh,440px)/1 "Space Grotesk",sans-serif;color:hsl(var(--h) 48% 32%)}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(21,17,28,0) 25%,rgba(21,17,28,.55) 60%,var(--bg) 97%)}
+.hcap{position:relative;z-index:1;width:100%;padding-top:80px;padding-bottom:22px}
+.hcap p{color:var(--sun);font-weight:600;margin-bottom:6px}
+.hero h1{font-size:clamp(42px,12vw,84px);margin-bottom:20px;text-wrap:balance;overflow-wrap:anywhere}
+.seg{display:inline-flex;background:rgba(0,0,0,.4);border-radius:99px;padding:4px;flex-wrap:wrap}
+.seg button{border:0;background:none;padding:8px 16px;border-radius:99px;min-height:44px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sec{padding:44px 0;border-top:1px solid var(--line)}
+.sec.first{border-top:0;padding-top:20px}
+.two{display:grid;gap:12px 40px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.row{display:grid;grid-template-columns:2.4ch 48px minmax(0,1fr) auto;gap:12px;align-items:center;padding:7px 0;text-decoration:none;border-bottom:1px solid var(--line)}
+.row .n{color:var(--mute);font:700 15px "Space Grotesk",sans-serif;text-align:right}
+.tx b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx small{display:block;color:var(--mute);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row em{font-style:normal;color:var(--mute);font-size:14px;white-space:nowrap}
+.th{width:48px;height:48px;border-radius:6px;object-fit:cover;display:grid;place-items:center;background:hsl(var(--h,280) 40% 28%);font:700 20px "Space Grotesk",sans-serif;color:var(--ink)}
+.th.r{border-radius:50%}
+.more{margin-top:12px}
+.btn{min-height:44px;padding:10px 20px;border-radius:99px;border:0;background:var(--acc);color:#22101a;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.btn.sm{min-height:40px;padding:8px 14px;font-size:15px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:.5px solid var(--line);border-radius:14px;overflow:hidden;margin:8px 0 6px}
+.fig{padding:16px;border:.5px solid var(--line)}
+.fig b{display:block;font:700 clamp(28px,7vw,42px)/1.05 "Space Grotesk",sans-serif}
+.fig span{color:var(--mute);font-size:14px}
+.fig.hot b{color:var(--acc)}
+.bars{display:grid;gap:2px}
+.br{display:grid;grid-template-columns:minmax(0,8.5em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;padding:4px 0}
+.br>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.br b{font-weight:600;font-variant-numeric:tabular-nums}
+.bar{height:12px;background:var(--panel);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);border-radius:99px}
+.bars.sun .bar i{background:var(--sun)}
+.bars.mint .bar i{background:var(--mint)}
+.cols{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;align-items:end;height:130px;margin-top:6px}
+.cols i{background:var(--sun);border-radius:3px 3px 0 0;min-height:2px}
+.axis{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:7px 13px;border-radius:99px;background:var(--panel);font-size:14px;border:0}
+button.chip{min-height:40px}
+button.chip[aria-pressed=true]{background:var(--sun);color:#251a05;font-weight:600}
+.shift{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.shift h3{margin-top:0}
+.shift .up{color:var(--mint)} .shift .down{color:var(--acc)} .shift .same{color:var(--sun)}
+.now{display:grid;grid-template-columns:72px minmax(0,1fr);gap:14px;align-items:center;background:var(--panel);border-radius:16px;padding:12px;text-decoration:none}
+.now .th{width:72px;height:72px}
+.now small{color:var(--mint);font-weight:600;font-size:13px}
+.prog{height:4px;background:var(--line);border-radius:9px;margin-top:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--mint)}
+.card{background:var(--panel);border-radius:18px;padding:22px}
+.card ol{padding-left:22px;margin:10px 0}.card li{margin:6px 0}
+.note{color:var(--mute);font-size:14px}
+.cols2{display:grid;gap:12px 40px;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.center{min-height:calc(100vh - 140px);display:grid;place-items:center;padding:30px 0}
+.center .card{max-width:560px;width:100%}
+.big{font-size:clamp(40px,11vw,64px);margin-bottom:14px}
+label{display:block;font-weight:600;margin:16px 0 6px}
+input[type=text]{width:100%;font:16px Inter,sans-serif;min-height:46px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.copy{display:flex;gap:8px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 14px}
+.copy code{flex:1;overflow-wrap:anywhere;font-size:14px}
+.banner{background:var(--sun);color:#251a05;font-weight:600;font-size:14px;padding:8px 0}
+.banner .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.banner button{border:0;background:#251a05;color:var(--sun);border-radius:99px;padding:6px 12px;min-height:36px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-weight:600;font-size:15px;max-width:calc(100% - 32px);opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
+#toast.on{opacity:1}
+footer{padding:36px 0 60px;border-top:1px solid var(--line);color:var(--mute);font-size:14px}
+.muted{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap hd">
+  <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#ff5c7a"/><circle cx="16" cy="16" r="10" fill="none" stroke="#15111c" stroke-width="2.2"/><circle cx="16" cy="16" r="5.5" fill="none" stroke="#15111c" stroke-width="2.2"/><circle cx="16" cy="16" r="1.8" fill="#15111c"/></svg>
+  <b>Earprint</b>
+  <span id="upd"></span>
+  <button class="ib" id="rf" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></button>
+</div></header>
+<div id="ptr">Pull to refresh</div>
+<main id="app"><div class="center"><p class="muted">Loading…</p></div></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="file" accept=".zip,.json,application/zip,application/json" multiple hidden>
+<script>
+{
+// ---------- settings ----------
+// Optional: paste your Spotify Client ID between the quotes so you never have to type it in the app.
+const CLIENT_ID_DEFAULT = '';
+const SCOPES = 'user-top-read user-read-recently-played user-library-read playlist-read-private user-follow-read user-read-currently-playing';
+const RANGES = [['short_term','4 weeks'],['medium_term','6 months'],['long_term','12 months']];
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/,'');
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {
+  get(k,d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) }catch(e){ return d } },
+  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k) }catch(e){} }
+};
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res,rej) => { const r = indexedDB.open('earprint',1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
+  const tx = async (mode,f) => { const db = await open(); return new Promise((res,rej) => { const t = db.transaction('kv',mode); const r = f(t.objectStore('kv')); t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error) }) };
+  return { get: k => tx('readonly', s => s.get(k)), set: (k,v) => tx('readwrite', s => s.put(v,k)), del: k => tx('readwrite', s => s.delete(k)) };
+})();
+const sleep = ms => new Promise(r => setTimeout(r,ms));
+const hue = s => { let h = 0; for (const c of String(s||'')) h = (h*31 + c.charCodeAt(0)) >>> 0; return h % 360 };
+const imgOf = (imgs, small) => { if (!imgs || !imgs.length) return ''; if (!small) return imgs[0].url; return (imgs.filter(i => (i.width||300) >= 96).pop() || imgs[0]).url };
+const tile = (name, img, round) => img
+  ? `<img class="th${round?' r':''}" src="${esc(img)}" alt="" loading="lazy" width="48" height="48">`
+  : `<span class="th${round?' r':''}" style="--h:${hue(name)}" aria-hidden="true">${esc((String(name||'?').trim()[0]||'?').toUpperCase())}</span>`;
+const fmtN = n => Math.round(n).toLocaleString();
+const fmtH = ms => { const h = ms/3.6e6; return h >= 100 ? fmtN(h) : h >= 10 ? h.toFixed(0) : h.toFixed(1) };
+const fmtMin = ms => fmtN(ms/60000);
+const fmtDate = t => new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const ago = t => { const s = (Date.now()-t)/1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s/60)+'m ago'; if (s < 86400) return Math.floor(s/3600)+'h ago'; return Math.floor(s/86400)+'d ago' };
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+let toastT;
+const toast = (m, ms=3500) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms) };
+
+const row = (i, o) => {
+  const tag = o.url ? 'a' : 'div';
+  const href = o.url ? ` href="${esc(o.url)}" target="_blank" rel="noopener"` : '';
+  return `<${tag} class="row"${href}><span class="n">${i+1}</span>${tile(o.name,o.img,o.round)}<span class="tx"><b>${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span>${o.val ? `<em>${esc(o.val)}</em>` : '<span></span>'}</${tag}>`;
+};
+const barRows = (rows, fmt, cls='') => { const m = Math.max(1, ...rows.map(r => r[1])); return `<div class="bars ${cls}">${rows.map(([l,v]) => `<div class="br"><span>${esc(l)}</span><div class="bar"><i style="width:${(v/m*100).toFixed(1)}%"></i></div><b>${esc(fmt(v))}</b></div>`).join('')}</div>` };
+const hourCols = arr => { const m = Math.max(1, ...arr); return `<div class="cols" role="img" aria-label="Listening by hour of day">${arr.map(v => `<i style="height:${Math.max(1.5, v/m*100).toFixed(1)}%"></i>`).join('')}</div><div class="axis"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span></div>` };
+const fig = (v, l, hot) => `<div class="fig${hot?' hot':''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
+
+// ---------- state ----------
+let mode = 'boot', demo = false, busy = false;
+let S = {};            // live snapshot from Spotify
+let L = null;          // liked-songs library
+let libLoading = false;
+let H = [];            // full listening history, sorted by time
+let aggMemo = new Map();
+let range = LS.get('ep_range','short_term');
+let hy = 'all';
+const open = new Set();
+let delArm = false;
+const clientId = () => LS.get('ep_client', CLIENT_ID_DEFAULT);
+
+// ---------- Spotify login (PKCE, no secret needed) ----------
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const rnd = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+async function login(){
+  const v = rnd(48), st = rnd(12);
+  LS.set('ep_pkce', {v, st});
+  const ch = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  location.assign('https://accounts.spotify.com/authorize?' + new URLSearchParams({response_type:'code', client_id:clientId(), scope:SCOPES, redirect_uri:REDIRECT, code_challenge_method:'S256', code_challenge:ch, state:st}));
+}
+async function tokenReq(body){
+  const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({client_id:clientId(), ...body})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error_description || j.error || ('Login failed (' + r.status + ')'));
+  const old = LS.get('ep_tok', {});
+  const t = {access:j.access_token, refresh:j.refresh_token || old.refresh, exp:Date.now() + ((j.expires_in||3600) - 60)*1000};
+  LS.set('ep_tok', t);
+  return t;
+}
+async function handleCallback(){
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return;
+  history.replaceState(null, '', REDIRECT);
+  if (q.get('error')) throw new Error(q.get('error') === 'access_denied' ? 'Spotify login was cancelled.' : 'Spotify said: ' + q.get('error'));
+  const p = LS.get('ep_pkce', {}); LS.del('ep_pkce');
+  if (!p.v || p.st !== q.get('state')) throw new Error('The login check did not match. Please try again.');
+  await tokenReq({grant_type:'authorization_code', code:q.get('code'), redirect_uri:REDIRECT, code_verifier:p.v});
+}
+async function token(force){
+  let t = LS.get('ep_tok', null);
+  if (!t) throw Object.assign(new Error('auth'), {auth:true});
+  if (force || Date.now() > t.exp){
+    if (!t.refresh) throw Object.assign(new Error('auth'), {auth:true});
+    try { t = await tokenReq({grant_type:'refresh_token', refresh_token:t.refresh}) }
+    catch(e){ LS.del('ep_tok'); throw Object.assign(new Error('auth'), {auth:true}) }
+  }
+  return t.access;
+}
+async function api(path, n=0, force=false){
+  const url = path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path;
+  const r = await fetch(url, {headers:{Authorization:'Bearer ' + await token(force)}});
+  if (r.status === 401 && !force) return api(path, n, true);
+  if (r.status === 429 && n < 4){ await sleep((+r.headers.get('Retry-After') || 2) * 1000); return api(path, n+1) }
+  if (r.status === 204) return null;
+  if (!r.ok){ const e = new Error('Spotify error ' + r.status); e.status = r.status; throw e }
+  return r.json();
+}
+const topItems = (type, r) => api(`/me/top/${type}?time_range=${r}&limit=50`).catch(e => e.status === 400 ? api(`/me/top/${type}?time_range=${r}&limit=20`) : Promise.reject(e));
+
+// ---------- loading data ----------
+async function refresh(){
+  if (busy || mode !== 'main') return;
+  if (demo){ toast('Sample data. Connect Spotify to see yours.'); return }
+  busy = true; $('#rf').classList.add('spin'); $('#upd').textContent = 'Updating…';
+  try {
+    const me = await api('/me');
+    const opt = p => p.catch(e => { if (e.auth) throw e; return null });
+    const [now, recent, pl, fol, ...tops] = await Promise.all([
+      opt(api('/me/player/currently-playing?additional_types=track,episode')),
+      opt(api('/me/player/recently-played?limit=50')),
+      opt(api('/me/playlists?limit=50')),
+      opt(api('/me/following?type=artist&limit=1')),
+      ...RANGES.flatMap(([r]) => [opt(topItems('artists', r)), opt(topItems('tracks', r))])
+    ]);
+    const top = {artists:{}, tracks:{}};
+    RANGES.forEach(([r], i) => { top.artists[r] = tops[i*2]; top.tracks[r] = tops[i*2+1] });
+    S = {me, now, recent, pl:pl ? pl.total : null, fol:fol && fol.artists ? fol.artists.total : null, top, at:Date.now()};
+    LS.set('ep_snap', S);
+    await recordRecent(recent && recent.items);
+    render();
+    loadLibrary();
+  } catch(e){
+    if (e.auth){ mode = 'login'; render(); toast('Please connect Spotify again.') }
+    else if (e.status === 403) toast('Spotify refused access. In your Spotify developer app, add your own Spotify email under User Management.', 7000);
+    else toast(navigator.onLine === false ? 'You are offline. Showing your last data.' : e.message);
+  } finally {
+    busy = false; $('#rf').classList.remove('spin'); setUpd();
+  }
+}
+function setUpd(){ $('#upd').textContent = demo ? 'Sample data' : S.at ? 'Updated ' + ago(S.at) : '' }
+
+const slim = x => { const t = x.track || {}; return {a:Date.parse(x.added_at), n:t.name, ar:(t.artists||[]).map(a => a.name).join(', '), a0:(t.artists||[])[0]?.name || '', y:parseInt((t.album && t.album.release_date || '').slice(0,4)) || 0, d:t.duration_ms || 0} };
+async function loadLibrary(){
+  if (libLoading || demo) return;
+  libLoading = true;
+  try {
+    const cache = await idb.get('lib').catch(() => null);
+    if (cache && !L){ L = cache; render() }
+    const first = await api('/me/tracks?limit=50');
+    const total = first.total, lim = first.limit || 50;
+    const key = (first.items[0] && first.items[0].added_at) + '|' + total;
+    if (cache && cache.key === key){ L = cache; return }
+    const items = first.items.map(slim);
+    const offs = []; for (let o = lim; o < total; o += lim) offs.push(o);
+    for (let i = 0; i < offs.length; i += 5){
+      const pages = await Promise.all(offs.slice(i, i+5).map(o => api(`/me/tracks?limit=${lim}&offset=${o}`)));
+      pages.forEach(p => p && items.push(...p.items.map(slim)));
+      const el = $('#libprog'); if (el) el.textContent = `Reading your liked songs… ${fmtN(items.length)} of ${fmtN(total)}`;
+    }
+    L = {key, total, items, at:Date.now()};
+    await idb.set('lib', L).catch(() => {});
+  } catch(e){ if (!L) L = {err:true} }
+  finally { libLoading = false; render() }
+}
+
+// ---------- full history: import, record, back up ----------
+function parseHist(j){
+  if (j && j.app === 'earprint' && Array.isArray(j.plays)) return j.plays.filter(p => p && p.t);
+  if (!Array.isArray(j)) return [];
+  return j.map(r => {
+    if ('ts' in r){                       // Extended streaming history
+      const pod = !r.master_metadata_track_name && r.episode_name;
+      const tr = r.master_metadata_track_name || r.episode_name; if (!tr) return null;
+      const p = {t:Date.parse(r.ts), ms:r.ms_played || 0, tr, ar:pod ? (r.episode_show_name || '') : (r.master_metadata_album_artist_name || ''), al:pod ? '' : (r.master_metadata_album_album_name || ''), u:r.spotify_track_uri || r.spotify_episode_uri || '', s:'x'};
+      if (pod) p.p = 1; if (r.skipped) p.k = 1;
+      return p;
+    }
+    if ('endTime' in r){                  // Basic account data (last year only)
+      const pod = !r.trackName && r.episodeName;
+      const tr = r.trackName || r.episodeName; if (!tr) return null;
+      const p = {t:Date.parse(r.endTime.replace(' ','T') + 'Z'), ms:r.msPlayed || 0, tr, ar:pod ? (r.podcastName || '') : (r.artistName || ''), al:'', u:'', s:'x'};
+      if (pod) p.p = 1;
+      return p;
+    }
+    return null;
+  }).filter(p => p && p.t);
+}
+async function unzip(file){
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), td = new TextDecoder();
+  let e = buf.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('That file is not a zip archive.');
+  const n = dv.getUint16(e+10, true); let p = dv.getUint32(e+16, true); const out = [];
+  for (let i = 0; i < n; i++){
+    const method = dv.getUint16(p+10, true), size = dv.getUint32(p+20, true), nl = dv.getUint16(p+28, true), xl = dv.getUint16(p+30, true), cl = dv.getUint16(p+32, true), lho = dv.getUint32(p+42, true);
+    const name = td.decode(buf.subarray(p+46, p+46+nl)); p += 46 + nl + xl + cl;
+    if (!/Streaming_?History.*\.json$/i.test(name)) continue;
+    const start = lho + 30 + dv.getUint16(lho+26, true) + dv.getUint16(lho+28, true);
+    const data = buf.subarray(start, start + size);
+    let text;
+    if (method === 0) text = td.decode(data);
+    else if (method === 8) text = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    else continue;
+    out.push(text);
+  }
+  if (!out.length) throw new Error('No listening-history files were found inside that zip.');
+  return out;
+}
+const pkey = p => Math.round(p.t/1000) + '|' + p.tr;
+async function importFiles(files){
+  toast('Reading your history…', 60000);
+  try {
+    let recs = [];
+    for (const f of files){
+      const texts = /\.zip$/i.test(f.name) || /zip/.test(f.type) ? await unzip(f) : [await f.text()];
+      for (const t of texts){ try { recs.push(...parseHist(JSON.parse(t))) } catch(e){} }
+    }
+    if (!recs.length) throw new Error("Couldn't find any listening history in that file.");
+    const xs = recs.filter(p => p.s === 'x'), maxX = xs.length ? Math.max(...xs.map(p => p.t)) : 0;
+    // Spotify's file is the real record: it replaces plays this app noted for the same period.
+    const base = H.filter(p => !(p.s === 'a' && p.t <= maxX));
+    const seen = new Set(base.map(pkey)); let added = 0;
+    for (const p of recs){ const k = pkey(p); if (!seen.has(k)){ seen.add(k); base.push(p); added++ } }
+    base.sort((a,b) => a.t - b.t);
+    H = base; aggMemo.clear();
+    await idb.set('hist', H);
+    toast(`Added ${fmtN(added)} plays. Your record now has ${fmtN(H.length)}.`, 5000);
+    render();
+    setTimeout(() => { const s = $('#history'); if (s) s.scrollIntoView({behavior:'smooth'}) }, 50);
+  } catch(e){ toast(e.message || 'That file could not be read.', 6000) }
+}
+async function recordRecent(items){
+  if (demo || !items || !items.length) return;
+  const last = H.length ? H[H.length-1].t : 0;
+  const add = items.filter(x => x.track).map(x => ({t:Date.parse(x.played_at), ms:x.track.duration_ms || 0, tr:x.track.name, ar:(x.track.artists||[])[0]?.name || '', al:x.track.album?.name || '', u:x.track.uri || '', s:'a'})).filter(p => p.t > last).sort((a,b) => a.t - b.t);
+  if (!add.length) return;
+  H.push(...add); aggMemo.clear();
+  await idb.set('hist', H).catch(() => {});
+}
+async function share(name, text, type){
+  const blob = new Blob([text], {type});
+  try {
+    const f = new File([blob], name, {type});
+    if (navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:name}); return }
+  } catch(e){ if (e.name === 'AbortError') return }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 5000);
+}
+const stamp = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') };
+const backupJSON = () => share(`earprint-backup-${stamp()}.json`, JSON.stringify({app:'earprint', v:1, saved:new Date().toISOString(), plays:H}), 'application/json');
+const backupCSV = () => {
+  const q = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
+  const lines = ['played_at,ms_played,track,artist,album,spotify_uri,podcast,skipped,source'];
+  for (const p of H) lines.push([new Date(p.t).toISOString(), p.ms, q(p.tr), q(p.ar), q(p.al), p.u, p.p ? 1 : 0, p.k ? 1 : 0, p.s === 'x' ? 'spotify_export' : p.s === 'a' ? 'recorded_by_app' : 'sample'].join(','));
+  share(`earprint-history-${stamp()}.csv`, lines.join('\n'), 'text/csv');
+};
+
+// ---------- crunching the history ----------
+const dayKey = d => d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
+function agg(year){
+  if (aggMemo.has(year)) return aggMemo.get(year);
+  const A = new Map(), T = new Map(), Y = new Map(), M = new Array(12).fill(0), Hr = new Array(24).fill(0), Dw = new Array(7).fill(0), D = new Map();
+  let ms = 0, plays = 0, pod = 0, short = 0, first = 0, last = 0;
+  for (const p of H){
+    const d = new Date(p.t), y = d.getFullYear();
+    if (year !== 'all' && y !== year) continue;
+    if (!first) first = p.t; last = p.t;
+    if (p.p){ pod += p.ms; continue }
+    plays++; ms += p.ms; if (p.ms < 30000) short++;
+    let a = A.get(p.ar); if (!a){ a = {name:p.ar, ms:0, n:0, first:p.t}; A.set(p.ar, a) } a.ms += p.ms; if (p.ms >= 30000) a.n++;
+    const k = p.tr + '\u0001' + p.ar; let t = T.get(k); if (!t){ t = {tr:p.tr, ar:p.ar, n:0, ms:0, u:p.u}; T.set(k, t) } t.ms += p.ms; if (p.ms >= 30000) t.n++;
+    Y.set(y, (Y.get(y)||0) + p.ms); M[d.getMonth()] += p.ms; Hr[d.getHours()] += p.ms; Dw[d.getDay()] += p.ms;
+    const dk = dayKey(d); D.set(dk, (D.get(dk)||0) + p.ms);
+  }
+  let best = [0,0]; for (const [k,v] of D) if (v > best[1]) best = [k,v];
+  const days = [...D.keys()].sort((a,b) => a-b).map(k => Math.round(new Date(Math.floor(k/10000), Math.floor(k/100)%100 - 1, k%100).getTime()/864e5));
+  let streak = 0, run = 0, streakEnd = 0;
+  days.forEach((d,i) => { run = i && d - days[i-1] === 1 ? run + 1 : 1; if (run > streak){ streak = run; streakEnd = d } });
+  const r = {ms, plays, pod, short, first, last, days:D.size, best, streak, streakEnd,
+    artists:[...A.values()].sort((a,b) => b.ms - a.ms), tracks:[...T.values()].sort((a,b) => b.n - a.n || b.ms - a.ms),
+    Y:[...Y.entries()].sort((a,b) => a[0]-b[0]), M, Hr, Dw};
+  aggMemo.set(year, r);
+  return r;
+}
+const years = () => { const s = new Set(); for (const p of H) s.add(new Date(p.t).getFullYear()); return [...s].sort((a,b) => b-a) };
+const dkDate = k => new Date(Math.floor(k/10000), Math.floor(k/100)%100 - 1, k%100);
+
+// ---------- views ----------
+function render(){
+  setUpd();
+  $('#rf').hidden = mode !== 'main';
+  app.innerHTML = mode === 'setup' ? vSetup() : mode === 'login' ? vLogin() : mode === 'main' ? vMain() : '<div class="center"><p class="muted">Loading…</p></div>';
+}
+function vSetup(){
+  return `<div class="wrap center"><div class="card">
+    <h1 class="big">Hello.</h1>
+    <p>Earprint reads your listening straight from Spotify. It needs a free Spotify developer key once.</p>
+    <ol>
+      <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, log in and choose <b>Create app</b>.</li>
+      <li>Under <b>Redirect URIs</b>, add this address exactly:</li>
+    </ol>
+    <div class="copy"><code id="ruri">${esc(REDIRECT)}</code><button class="btn sm ghost" data-act="copy">Copy</button></div>
+    <ol start="3"><li>Tick <b>Web API</b>, save, then copy the <b>Client ID</b> into the box below.</li></ol>
+    <form id="cidf"><label for="cid">Client ID</label><input type="text" id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(clientId())}" placeholder="32 letters and numbers">
+    <div class="btns"><button class="btn" type="submit">Save and continue</button><button class="btn ghost" type="button" data-act="demo">Look around with sample data</button></div></form>
+  </div></div>`;
+}
+function vLogin(){
+  return `<div class="wrap center"><div class="card">
+    <h1 class="big">Your ears, in numbers.</h1>
+    <p>Top artists and songs over three time spans, what you played today, how your library grew and, once you import it, every play since you joined Spotify.</p>
+    <div class="btns"><button class="btn" data-act="login">Connect Spotify</button><button class="btn ghost" data-act="demo">Sample data</button></div>
+    <p class="note" style="margin-top:18px">Your data goes only between this device and Spotify. <button class="chip" data-act="setup">Change Client ID</button></p>
+  </div></div>`;
+}
+function vMain(){
+  if (!S.at && !demo) return '<div class="center"><p class="muted">Fetching your listening from Spotify…</p></div>';
+  const A = (S.top?.artists?.[range]?.items) || [], T = (S.top?.tracks?.[range]?.items) || [];
+  return (demo ? `<div class="banner"><div class="wrap"><span>You're looking at made-up sample data.</span><button data-act="undemo">Use my Spotify</button></div></div>` : '')
+    + vHero(A[0]) + vNow() + vTop(A, T) + vShift() + vRecent() + vHistory() + vLibrary() + vFooter();
+}
+function vHero(a){
+  const lab = (RANGES.find(x => x[0] === range) || RANGES[0])[1];
+  const img = a ? imgOf(a.images) : '';
+  const tabs = `<div class="seg" role="group" aria-label="Time span">${RANGES.map(([r,l]) => `<button data-act="range" data-r="${r}" aria-pressed="${r === range}">${l}</button>`).join('')}</div>`;
+  return `<section class="hero" style="--h:${hue(a?.name)}">${img ? `<img src="${esc(img)}" alt="">` : `<div class="heroph" aria-hidden="true">${esc((a?.name||'·')[0])}</div>`}
+    <div class="hcap wrap"><p>Your #1 artist · last ${esc(lab)}</p><h1>${esc(a ? a.name : 'Not enough listening yet')}</h1>${tabs}</div></section>`;
+}
+function vNow(){
+  const n = S.now; if (!n || !n.item) return '';
+  const it = n.item, img = imgOf(it.album ? it.album.images : it.images, true);
+  const by = (it.artists || []).map(a => a.name).join(', ') || (it.show && it.show.name) || '';
+  const pct = it.duration_ms ? Math.min(100, (n.progress_ms||0) / it.duration_ms * 100) : 0;
+  return `<section class="sec first"><div class="wrap"><a class="now" href="${esc(it.external_urls?.spotify || '#')}" target="_blank" rel="noopener">${tile(it.name, img)}<span class="tx"><small>${n.is_playing ? 'Playing now' : 'Paused'}</small><b>${esc(it.name)}</b><small style="color:var(--mute)">${esc(by)}</small><span class="prog"><i style="width:${pct.toFixed(1)}%"></i></span></span></a></div></section>`;
+}
+function listBlock(key, title, items, map){
+  if (!items.length) return `<div><h3>${title}</h3><p class="muted">Spotify has nothing here yet for this time span.</p></div>`;
+  const shown = open.has(key) ? items : items.slice(0, 10);
+  return `<div><h3>${title}</h3>${shown.map((x,i) => row(i, map(x))).join('')}${items.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="${key}">${open.has(key) ? 'Show top 10' : 'Show all ' + items.length}</button>` : ''}</div>`;
+}
+function vTop(A, T){
+  return `<section class="sec${S.now && S.now.item ? '' : ' first'}"><div class="wrap">
+    <h2>Your top ${esc((RANGES.find(x => x[0] === range)||RANGES[0])[1])}</h2><p class="sub">Ranked by Spotify from how much and how recently you played.</p>
+    <div class="two">
+      ${listBlock('a', 'Artists', A, a => ({name:a.name, img:imgOf(a.images, true), round:true, sub:(a.genres||[]).slice(0,2).join(', '), url:a.external_urls?.spotify}))}
+      ${listBlock('t', 'Songs', T, t => ({name:t.name, img:imgOf(t.album?.images, true), sub:(t.artists||[]).map(a => a.name).join(', '), url:t.external_urls?.spotify}))}
+    </div>${vGenres()}</div></section>`;
+}
+function vGenres(){
+  const w = new Map();
+  for (const [r] of RANGES) ((S.top?.artists?.[r]?.items) || []).forEach((a,i) => (a.genres||[]).forEach(g => w.set(g, (w.get(g)||0) + (50 - i))));
+  if (!w.size) return '';
+  const rows = [...w.entries()].sort((a,b) => b[1]-a[1]).slice(0, 10);
+  const tot = rows.reduce((s,r) => s + r[1], 0);
+  return `<h3>Your sound</h3><p class="sub">Genres of your top artists across all three time spans.</p>${barRows(rows, v => Math.round(v/tot*100) + '%', 'sun')}`;
+}
+function vShift(){
+  const names = r => ((S.top?.artists?.[r]?.items) || []).map(a => a.name);
+  const s = names('short_term'), m = names('medium_term'), l = names('long_term');
+  if (!s.length || !l.length) return '';
+  const rising = s.slice(0, 25).filter(n => !l.includes(n)).slice(0, 8);
+  const staples = s.filter(n => m.includes(n) && l.includes(n)).slice(0, 8);
+  const fading = l.slice(0, 25).filter(n => !s.includes(n)).slice(0, 8);
+  const col = (cls, t, d, arr) => `<div><h3 class="${cls}">${t}</h3><p class="sub">${d}</p><div class="chips">${arr.length ? arr.map(n => `<span class="chip">${esc(n)}</span>`).join('') : '<span class="muted">None right now</span>'}</div></div>`;
+  return `<section class="sec"><div class="wrap"><h2>How your taste is moving</h2><p class="sub">Comparing your last 4 weeks with your last 12 months.</p>
+    <div class="shift">${col('up','New obsessions','Big for you lately, not in your year.', rising)}${col('same','Constants','In your top artists in every time span.', staples)}${col('down','Drifting away','Big this year, missing lately.', fading)}</div></div></section>`;
+}
+function vRecent(){
+  const it = (S.recent && S.recent.items) || []; if (!it.length) return '';
+  const ts = it.map(x => Date.parse(x.played_at)), span = Math.max(...ts) - Math.min(...ts);
+  const ms = it.reduce((s,x) => s + (x.track?.duration_ms || 0), 0);
+  const hrs = new Array(24).fill(0); it.forEach(x => hrs[new Date(x.played_at).getHours()]++);
+  const cnt = new Map(); it.forEach(x => { const k = x.track?.name + ' · ' + (x.track?.artists?.[0]?.name || ''); cnt.set(k, (cnt.get(k)||0) + 1) });
+  const rep = [...cnt.entries()].sort((a,b) => b[1]-a[1])[0];
+  const arts = new Set(it.map(x => x.track?.artists?.[0]?.name)).size;
+  const spanTxt = span < 864e5 ? Math.max(1, Math.round(span/36e5)) + ' hours' : Math.round(span/864e5) + ' days';
+  return `<section class="sec"><div class="wrap"><h2>Lately</h2><p class="sub">Your last ${it.length} plays, over the last ${spanTxt}. Spotify shares no more than this, so Earprint keeps a copy each time you open it.</p>
+    <div class="figs">${fig(fmtMin(ms), 'minutes of music')}${fig(arts, 'different artists')}${fig(rep && rep[1] > 1 ? rep[1] + '×' : '—', rep && rep[1] > 1 ? 'on repeat: ' + rep[0] : 'nothing on repeat', rep && rep[1] > 2)}</div>
+    <div class="cols2"><div><h3>When you listened</h3>${hourCols(hrs)}</div>
+    <div><h3>Last played</h3>${it.slice(0, 8).map((x,i) => row(i, {name:x.track?.name, img:imgOf(x.track?.album?.images, true), sub:(x.track?.artists||[]).map(a => a.name).join(', '), val:ago(Date.parse(x.played_at)), url:x.track?.external_urls?.spotify})).join('')}</div></div>
+  </div></section>`;
+}
+function vHistory(){
+  const hasX = H.some(p => p.s === 'x' || p.s === 'demo');
+  const request = `<div class="card"><h3 style="margin-top:0">Get every play since you joined Spotify</h3>
+    <ol>
+      <li>Open <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener">spotify.com/account/privacy</a> and log in.</li>
+      <li>Tick <b>Extended streaming history</b> (untick the others if you like), then press <b>Request data</b>.</li>
+      <li>Confirm with the link in the email Spotify sends you.</li>
+      <li>When the download arrives (Spotify says up to 30 days), save the zip file, tap <b>Import</b> below and pick it.</li>
+    </ol>
+    <p class="note">The zip stays on your device. Earprint reads it here and never sends it anywhere.</p>
+    <div class="btns"><button class="btn" data-act="import">Import history file</button></div></div>`;
+  if (!H.length) return `<section class="sec" id="history"><div class="wrap"><h2>Your whole story</h2><p class="sub">Nothing recorded yet.</p>${request}</div></section>`;
+  const ys = years(); if (hy !== 'all' && !ys.includes(hy)) hy = 'all';
+  const g = agg(hy);
+  const xs = H.filter(p => p.s !== 'a'), recFrom = H.find(p => p.s === 'a');
+  const yearChips = `<div class="chips" role="group" aria-label="Year" style="margin:4px 0 14px"><button class="chip" data-act="hy" data-y="all" aria-pressed="${hy === 'all'}">All time</button>${ys.map(y => `<button class="chip" data-act="hy" data-y="${y}" aria-pressed="${hy === y}">${y}</button>`).join('')}</div>`;
+  const topA = g.artists.slice(0, open.has('ha') ? 50 : 10), topT = g.tracks.slice(0, open.has('ht') ? 50 : 10);
+  const over = hy === 'all'
+    ? `<h3>Hours per year</h3>${barRows(g.Y.map(([y,v]) => [String(y), v]), fmtH)}`
+    : `<h3>Hours per month in ${hy}</h3>${barRows(g.M.map((v,i) => [MONTHS[i], v]), fmtH)}`;
+  const dow = [1,2,3,4,5,6,0].map(i => [DAYS[i], g.Dw[i]]);
+  const firstOf = g.artists[0];
+  return `<section class="sec" id="history"><div class="wrap">
+    <h2>Your whole story</h2>
+    <p class="sub">${fmtN(H.length)} plays from ${fmtDate(H[0].t)} to ${fmtDate(H[H.length-1].t)}.${recFrom ? ` Earprint has been adding new plays since ${fmtDate(recFrom.t)}.` : ''}</p>
+    ${yearChips}
+    <div class="figs">${fig(fmtH(g.ms), 'hours of music', true)}${fig(fmtN(g.plays), 'plays')}${fig(fmtN(g.artists.length), 'artists')}${fig(fmtN(g.tracks.length), 'different songs')}${fig(g.streak + ' days', 'longest daily streak')}${g.pod ? fig(fmtH(g.pod), 'hours of podcasts') : ''}</div>
+    <div class="two">
+      <div><h3>Top artists by time</h3>${topA.map((a,i) => row(i, {name:a.name, round:true, sub:`${fmtN(a.n)} plays · first heard ${fmtDate(a.first)}`, val:fmtH(a.ms) + ' h'})).join('')}${g.artists.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ha">${open.has('ha') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
+      <div><h3>Most played songs</h3>${topT.map((t,i) => row(i, {name:t.tr, sub:t.ar, val:fmtN(t.n) + '×', url:t.u && t.u.startsWith('spotify:track:') ? 'https://open.spotify.com/track/' + t.u.split(':')[2] : ''})).join('')}${g.tracks.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ht">${open.has('ht') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
+    </div>
+    <div class="cols2">
+      <div>${over}</div>
+      <div><h3>Your listening clock</h3>${hourCols(g.Hr)}<h3>Days of the week</h3>${barRows(dow, fmtH, 'mint')}</div>
+    </div>
+    <h3>Moments</h3>
+    <div class="figs">
+      ${g.best[0] ? fig(fmtH(g.best[1]) + ' h', 'biggest day: ' + fmtDate(dkDate(g.best[0]).getTime())) : ''}
+      ${firstOf ? fig(fmtDate(firstOf.first), 'first play of ' + firstOf.name) : ''}
+      ${fig(g.plays ? Math.round(g.short/g.plays*100) + '%' : '—', 'of plays stopped under 30 seconds')}
+      ${fig(fmtN(g.days), 'days with music')}
+    </div>
+    <div class="btns">
+      ${demo ? '' : `<button class="btn" data-act="import">${hasX ? 'Import a newer file' : 'Import history file'}</button><button class="btn ghost" data-act="bjson">Save backup</button><button class="btn ghost" data-act="bcsv">Export spreadsheet (CSV)</button>`}
+    </div>
+    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device.${xs.length ? '' : ' Plays the app records come from Spotify\'s last-50 list, so open Earprint at least once a day to avoid gaps, or import Spotify\'s file to fill them.'}</p>`}
+    ${hasX ? '' : `<div style="margin-top:24px">${request}</div>`}
+  </div></section>`;
+}
+function vLibrary(){
+  if (!L || L.err){
+    return `<section class="sec"><div class="wrap"><h2>Liked songs</h2>${L && L.err ? '<p class="sub">Spotify did not share your liked songs this time.</p>' : `<p class="sub" id="libprog">Reading your liked songs…</p>`}</div></section>`;
+  }
+  const it = L.items; if (!it.length) return '';
+  const ms = it.reduce((s,x) => s + x.d, 0);
+  const byY = new Map(), dec = new Map(), art = new Map();
+  it.forEach(x => { const y = new Date(x.a).getFullYear(); byY.set(y, (byY.get(y)||0) + 1); if (x.y) { const d = Math.floor(x.y/10)*10; dec.set(d, (dec.get(d)||0) + 1) } if (x.a0) art.set(x.a0, (art.get(x.a0)||0) + 1) });
+  const oldest = it.reduce((m,x) => x.a < m.a ? x : m, it[0]);
+  const topArt = [...art.entries()].sort((a,b) => b[1]-a[1]).slice(0, 10);
+  return `<section class="sec"><div class="wrap"><h2>Liked songs</h2><p class="sub">How your library grew, and what era it comes from.${libLoading ? ' Checking for new likes…' : ''}</p>
+    <div class="figs">${fig(fmtN(L.total || it.length), 'liked songs', true)}${fig(fmtH(ms), 'hours to play them all')}${fig(fmtN(art.size), 'artists')}${fig(fmtDate(oldest.a), 'first like: ' + oldest.n)}</div>
+    <div class="cols2">
+      <div><h3>Songs liked per year</h3>${barRows([...byY.entries()].sort((a,b) => a[0]-b[0]).map(([y,v]) => [String(y), v]), fmtN)}</div>
+      <div><h3>Released in</h3>${barRows([...dec.entries()].sort((a,b) => a[0]-b[0]).map(([d,v]) => [d + 's', v]), fmtN, 'sun')}</div>
+    </div>
+    <h3>Most liked artists</h3>${barRows(topArt.map(([a,v]) => [a, v]), v => fmtN(v) + ' songs', 'mint')}
+  </div></section>`;
+}
+function vFooter(){
+  const name = S.me && (S.me.display_name || S.me.id);
+  return `<footer><div class="wrap">
+    <div class="figs" style="margin-bottom:22px">${S.pl != null ? fig(fmtN(S.pl), 'playlists') : ''}${S.fol != null ? fig(fmtN(S.fol), 'artists you follow') : ''}</div>
+    <p>${name ? 'Connected as ' + esc(name) + '. ' : ''}Data from Spotify, refreshed each time you open Earprint or pull down.</p>
+    <div class="btns">${demo ? '' : `<button class="btn ghost sm" data-act="logout">Log out</button><button class="btn ghost sm" data-act="setup">Change Client ID</button>${H.length ? `<button class="btn ghost sm" data-act="delhist">${delArm ? 'Tap again to delete all history' : 'Delete stored history'}</button>` : ''}`}</div>
+  </div></footer>`;
+}
+
+// ---------- sample data ----------
+function sample(){
+  let s = 7; const R = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
+  const AR = ['Velvet Harbor','Mila Okafor','The Night Ferries','Juno Reyes','Coastal Static','Arlo and the Pines','Saint Lumen','Kaito Mori','Paper Lanterns','Ines Valente','Low Tide Choir','Ruben Castell','Neon Orchard','Odette Blue','Halcyon Drive','Marlo','Sun Club Radio','Ferro','Lua Martins','Tall Grass','Echo Parkway','Bianca Sol','North Window','Dusk Theory','Ravi Anand','Moth and Ember','Cleo Hart','Salt Flats','Ostra','June Avenue'];
+  const G = [['indie pop','dream pop'],['afrobeats','r&b'],['indie rock'],['latin pop'],['electronica','ambient'],['folk','americana'],['neo soul'],['city pop','j-pop'],['indie folk'],['fado','portuguese pop'],['chamber pop'],['flamenco pop'],['synthwave'],['jazz','neo soul'],['indie rock','post-punk'],['bedroom pop'],['house','nu disco'],['techno'],['mpb','bossa nova'],['folk'],['shoegaze'],['latin pop','reggaeton'],['indie pop'],['ambient','electronica'],['lo-fi','jazz'],['post-punk'],['singer-songwriter'],['house'],['art pop'],['indie pop']];
+  const W = ['Golden','Hours','Slow','Fever','Paper','Moon','Static','Hearts','Lisbon','Night','Drive','Blue','Echo','Summer','Rain','Glass','Wires','Honey','Ghost','Satellite','Lights','Ocean','Tides','Velvet','Runaway','Ember','Kite','Signals','Afterglow','Paradise'];
+  const song = () => W[Math.floor(R()*W.length)] + ' ' + W[Math.floor(R()*W.length)];
+  const tracks = []; AR.forEach((a,i) => { for (let k = 0; k < 6; k++) tracks.push({name:song(), artists:[{name:a}], album:{name:song()}, duration_ms:150000 + Math.floor(R()*120000), ai:i}) });
+  const pick = shift => { const order = AR.map((a,i) => [a, i, Math.abs(i - shift) + R()*6]).sort((x,y) => x[2]-y[2]); return order.map(([name, i]) => ({name, genres:G[i], images:[]})) };
+  const top = {artists:{short_term:{items:pick(9)}, medium_term:{items:pick(5)}, long_term:{items:pick(2)}}, tracks:{}};
+  for (const [r] of RANGES){ const names = top.artists[r].items.map(a => a.name); top.tracks[r] = {items:[...tracks].sort((a,b) => names.indexOf(a.artists[0].name) - names.indexOf(b.artists[0].name) + (R()-.5)*8).slice(0, 50)} }
+  const now = Date.now(); let t = now - 20*36e5; const recent = [];
+  for (let i = 0; i < 50; i++){ const tr = top.tracks.short_term.items[Math.floor(R()**2 * 30)]; t += tr.duration_ms + (R() < .15 ? R()*3*36e5 : 0); if (t > now) break; recent.unshift({played_at:new Date(t).toISOString(), track:tr}) }
+  const S = {me:{display_name:'Sample listener'}, now:{is_playing:true, progress_ms:84000, item:{...recent[0].track}}, recent:{items:recent}, pl:37, fol:112, top, at:now};
+  const lib = []; for (let i = 0; i < 940; i++){ const tr = tracks[Math.floor(R()*tracks.length)]; const a = Date.UTC(2017,0,1) + R()**0.8*(now - Date.UTC(2017,0,1)); lib.push({a, n:tr.name, ar:tr.artists[0].name, a0:tr.artists[0].name, y:Math.round(2026 - R()**2.2*50), d:tr.duration_ms}) }
+  lib.sort((a,b) => b.a - a.a);
+  const hist = []; const hw = [1,.5,.3,.2,.2,.4,1,3,5,4,3,3,4,3,3,3,4,6,7,7,6,5,3,2];
+  for (let d = new Date(2021,0,1); d < now; d.setDate(d.getDate()+1)){
+    if (R() < .08) continue;
+    const yr = d.getFullYear() - 2021, n = Math.floor(R()*22) + (d.getDay() % 6 ? 6 : 12);
+    for (let k = 0; k < n; k++){
+      let h = 0, x = R()*hw.reduce((s,v) => s+v, 0); while ((x -= hw[h]) > 0) h++;
+      const ai = Math.min(AR.length-1, Math.floor(R()**2.5 * 20 + yr*1.6 + R()*3) % AR.length);
+      const tr = tracks[ai*6 + Math.floor(R()**1.5*6)];
+      const ms = R() < .18 ? Math.floor(R()*28000) : tr.duration_ms;
+      const tt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, Math.floor(R()*60)).getTime(); if (tt > now) continue;
+      hist.push({t:tt, ms, tr:tr.name, ar:tr.artists[0].name, al:tr.album.name, u:'', s:'demo'});
+    }
+  }
+  hist.sort((a,b) => a.t - b.t);
+  return {S, L:{total:lib.length, items:lib}, H:hist};
+}
+
+// ---------- events ----------
+app.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const a = b.dataset.act;
+  if (a === 'login'){ if (!clientId()){ mode = 'setup'; render() } else login().catch(err => toast(err.message)) }
+  else if (a === 'demo'){ const d = sample(); demo = true; S = d.S; L = d.L; H = d.H; aggMemo.clear(); mode = 'main'; render(); scrollTo(0,0) }
+  else if (a === 'undemo'){ location.reload() }
+  else if (a === 'setup'){ mode = 'setup'; render() }
+  else if (a === 'copy'){ navigator.clipboard.writeText(REDIRECT).then(() => toast('Copied'), () => toast('Select the address and copy it')) }
+  else if (a === 'range'){ range = b.dataset.r; LS.set('ep_range', range); open.delete('a'); open.delete('t'); render() }
+  else if (a === 'more'){ const k = b.dataset.k; open.has(k) ? open.delete(k) : open.add(k); render() }
+  else if (a === 'hy'){ hy = b.dataset.y === 'all' ? 'all' : +b.dataset.y; render() }
+  else if (a === 'import'){ $('#file').click() }
+  else if (a === 'bjson'){ backupJSON() }
+  else if (a === 'bcsv'){ backupCSV() }
+  else if (a === 'logout'){ LS.del('ep_tok'); LS.del('ep_snap'); S = {}; mode = 'login'; render() }
+  else if (a === 'delhist'){
+    if (!delArm){ delArm = true; render(); setTimeout(() => { delArm = false; if (mode === 'main') render() }, 5000); return }
+    delArm = false; H = []; aggMemo.clear(); idb.del('hist').catch(() => {}); toast('Stored history deleted.'); render();
+  }
+});
+app.addEventListener('submit', e => {
+  if (e.target.id !== 'cidf') return;
+  e.preventDefault();
+  const v = $('#cid').value.trim();
+  if (!/^[0-9a-f]{32}$/i.test(v)){ toast('That does not look like a Client ID: it should be 32 letters and numbers.'); return }
+  LS.set('ep_client', v); LS.del('ep_tok'); mode = 'login'; render();
+});
+$('#file').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) importFiles(f) });
+$('#rf').addEventListener('click', () => refresh());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && mode === 'main' && Date.now() - (S.at || 0) > 120000) refresh() });
+setInterval(setUpd, 30000);
+
+// pull to refresh
+{
+  const ptr = $('#ptr'); let y0 = null, pull = 0;
+  addEventListener('touchstart', e => { y0 = mode === 'main' && scrollY <= 0 ? e.touches[0].clientY : null; pull = 0 }, {passive:true});
+  addEventListener('touchmove', e => { if (y0 == null) return; pull = Math.max(0, Math.min(130, e.touches[0].clientY - y0)); ptr.classList.toggle('on', pull > 10); ptr.style.transform = `translateY(${pull/2 - 20}px)`; ptr.textContent = pull > 90 ? 'Release to refresh' : 'Pull to refresh' }, {passive:true});
+  addEventListener('touchend', () => { if (y0 != null && pull > 90) refresh(); y0 = null; pull = 0; ptr.classList.remove('on'); ptr.style.transform = '' }, {passive:true});
+}
+
+// ---------- start ----------
+(async () => {
+  H = (await idb.get('hist').catch(() => null)) || [];
+  try { await handleCallback() } catch(e){ toast(e.message, 6000) }
+  const tok = LS.get('ep_tok', null);
+  if (!tok){ mode = clientId() ? 'login' : 'setup'; render(); return }
+  S = LS.get('ep_snap', {});
+  L = (await idb.get('lib').catch(() => null)) || null;
+  mode = 'main'; render();
+  refresh();
+})();
+}
+</script>
+</body>
+</html>
