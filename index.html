@@ -147,7 +147,14 @@ const idb = (() => {
   let p;
   const open = () => p || (p = new Promise((res,rej) => { const r = indexedDB.open('earprint',1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }));
   const tx = async (mode,f) => { const db = await open(); return new Promise((res,rej) => { const t = db.transaction('kv',mode); const r = f(t.objectStore('kv')); t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error) }) };
-  return { get: k => tx('readonly', s => s.get(k)), set: (k,v) => tx('readwrite', s => s.put(v,k)), del: k => tx('readwrite', s => s.delete(k)) };
+  // Read, change and save in one transaction, so another tab or a failed read can never cause an overwrite.
+  // fn gets the stored value and returns the new one, or undefined to leave it alone.
+  const update = async (k,fn) => { const db = await open(); return new Promise((res,rej) => {
+    const t = db.transaction('kv','readwrite'), st = t.objectStore('kv'), g = st.get(k); let out;
+    g.onsuccess = () => { try { const v = fn(g.result); out = v === undefined ? g.result : v; if (v !== undefined) st.put(v,k) } catch(e){ t.abort(); rej(e) } };
+    t.oncomplete = () => res(out); t.onerror = t.onabort = () => rej(t.error || new Error('Could not save on this device.'));
+  }) };
+  return { update, get: k => tx('readonly', s => s.get(k)), set: (k,v) => tx('readwrite', s => s.put(v,k)), del: k => tx('readwrite', s => s.delete(k)) };
 })();
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 const hue = s => { let h = 0; for (const c of String(s||'')) h = (h*31 + c.charCodeAt(0)) >>> 0; return h % 360 };
@@ -186,6 +193,9 @@ let range = LS.get('ep_range','short_term');
 let hy = 'all';
 const open = new Set();
 let delArm = false;
+let loadErr = '';      // why the very first load failed
+// The first Spotify account used here owns the plain keys; any other account gets its own, so histories never mix.
+const acctKey = k => { const a = LS.get('ep_acct', null), o = LS.get('ep_owner', null); return !a || !o || a === o ? k : k + ':' + a };
 const clientId = () => LS.get('ep_client', CLIENT_ID_DEFAULT);
 
 // ---------- Spotify login (PKCE, no secret needed) ----------
@@ -200,7 +210,7 @@ async function login(){
 async function tokenReq(body){
   const r = await fetch('https://accounts.spotify.com/api/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({client_id:clientId(), ...body})});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error_description || j.error || ('Login failed (' + r.status + ')'));
+  if (!r.ok) throw Object.assign(new Error(j.error_description || j.error || ('Login failed (' + r.status + ')')), {code:j.error});
   const old = LS.get('ep_tok', {});
   const t = {access:j.access_token, refresh:j.refresh_token || old.refresh, exp:Date.now() + ((j.expires_in||3600) - 60)*1000};
   LS.set('ep_tok', t);
@@ -215,23 +225,39 @@ async function handleCallback(){
   if (!p.v || p.st !== q.get('state')) throw new Error('The login check did not match. Please try again.');
   await tokenReq({grant_type:'authorization_code', code:q.get('code'), redirect_uri:REDIRECT, code_verifier:p.v});
 }
-async function token(force){
-  let t = LS.get('ep_tok', null);
-  if (!t) throw Object.assign(new Error('auth'), {auth:true});
-  if (force || Date.now() > t.exp){
-    if (!t.refresh) throw Object.assign(new Error('auth'), {auth:true});
-    try { t = await tokenReq({grant_type:'refresh_token', refresh_token:t.refresh}) }
-    catch(e){ LS.del('ep_tok'); throw Object.assign(new Error('auth'), {auth:true}) }
-  }
-  return t.access;
+const authErr = () => Object.assign(new Error('auth'), {auth:true});
+let renewing = null;
+// `rejected` is an access token Spotify just refused. Everyone waiting shares one renewal, because Spotify
+// may replace the refresh token on use and then refuses the old one.
+async function token(rejected){
+  const t = LS.get('ep_tok', null);
+  if (!t) throw authErr();
+  if (rejected ? t.access !== rejected : Date.now() <= t.exp) return t.access;
+  if (!t.refresh) throw authErr();
+  renewing = renewing || renew(t.refresh).finally(() => { renewing = null });
+  return (await renewing).access;
 }
-async function api(path, n=0, force=false){
+async function renew(refreshToken){
+  try { return await tokenReq({grant_type:'refresh_token', refresh_token:refreshToken}) }
+  catch(e){
+    if (e.code !== 'invalid_grant') throw e;          // offline or a Spotify hiccup: keep the login
+    const now = LS.get('ep_tok', null);
+    if (now && now.refresh !== refreshToken) return now; // another tab renewed it first
+    LS.del('ep_tok'); throw authErr();
+  }
+}
+async function api(path, n=0, rejected=''){
   const url = path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path;
-  const r = await fetch(url, {headers:{Authorization:'Bearer ' + await token(force)}});
-  if (r.status === 401 && !force) return api(path, n, true);
-  if (r.status === 429 && n < 4){ await sleep((+r.headers.get('Retry-After') || 2) * 1000); return api(path, n+1) }
+  const tk = await token(rejected);
+  const r = await fetch(url, {headers:{Authorization:'Bearer ' + tk}});
+  if (r.status === 401 && !rejected) return api(path, n, tk);
+  if (r.status === 429){
+    const wait = +r.headers.get('Retry-After') || 2;
+    if (n < 4 && wait <= 15){ await sleep(wait * 1000); return api(path, n+1) }
+    throw Object.assign(new Error(`Spotify is busy. Try again in ${wait > 90 ? Math.ceil(wait/60) + ' minutes' : 'a minute'}.`), {status:429});
+  }
   if (r.status === 204) return null;
-  if (!r.ok){ const e = new Error('Spotify error ' + r.status); e.status = r.status; throw e }
+  if (!r.ok) throw Object.assign(new Error('Spotify error ' + r.status), {status:r.status});
   return r.json();
 }
 const topItems = (type, r) => api(`/me/top/${type}?time_range=${r}&limit=50`).catch(e => e.status === 400 ? api(`/me/top/${type}?time_range=${r}&limit=20`) : Promise.reject(e));
@@ -243,28 +269,45 @@ async function refresh(){
   busy = true; $('#rf').classList.add('spin'); $('#upd').textContent = 'Updating…';
   try {
     const me = await api('/me');
-    const opt = p => p.catch(e => { if (e.auth) throw e; return null });
+    await useAccount(me.id);
+    let missed = 0;
+    // If one request fails, keep what we had instead of blanking that section.
+    const opt = (p, old=null) => p.catch(e => { if (e.auth) throw e; missed++; return old });
+    const num = n => n == null ? null : {total:n};
     const [now, recent, pl, fol, ...tops] = await Promise.all([
       opt(api('/me/player/currently-playing?additional_types=track,episode')),
-      opt(api('/me/player/recently-played?limit=50')),
-      opt(api('/me/playlists?limit=50')),
-      opt(api('/me/following?type=artist&limit=1')),
-      ...RANGES.flatMap(([r]) => [opt(topItems('artists', r)), opt(topItems('tracks', r))])
+      opt(api('/me/player/recently-played?limit=50'), S.recent),
+      opt(api('/me/playlists?limit=50'), num(S.pl)),
+      opt(api('/me/following?type=artist&limit=1'), {artists:num(S.fol)}),
+      ...RANGES.flatMap(([r]) => [opt(topItems('artists', r), S.top?.artists?.[r]), opt(topItems('tracks', r), S.top?.tracks?.[r])])
     ]);
+    if (mode !== 'main') return;                     // logged out meanwhile
     const top = {artists:{}, tracks:{}};
     RANGES.forEach(([r], i) => { top.artists[r] = tops[i*2]; top.tracks[r] = tops[i*2+1] });
     S = {me, now, recent, pl:pl ? pl.total : null, fol:fol && fol.artists ? fol.artists.total : null, top, at:Date.now()};
-    LS.set('ep_snap', S);
+    LS.set('ep_snap', S); loadErr = '';
     await recordRecent(recent && recent.items);
     render();
+    if (missed) toast('Spotify did not send everything. Some sections show earlier data.');
     loadLibrary();
   } catch(e){
     if (e.auth){ mode = 'login'; render(); toast('Please connect Spotify again.') }
-    else if (e.status === 403) toast('Spotify refused access. In your Spotify developer app, add your own Spotify email under User Management.', 7000);
-    else toast(navigator.onLine === false ? 'You are offline. Showing your last data.' : e.message);
+    else {
+      const m = e.status === 403 ? 'Spotify refused access. In your Spotify developer app, add your own Spotify email under User Management.'
+        : e.status ? e.message : "Couldn't reach Spotify. Check your connection.";
+      if (S.at) toast(m + ' Showing your last data.', 6000); else { loadErr = m; render() }
+    }
   } finally {
     busy = false; $('#rf').classList.remove('spin'); setUpd();
   }
+}
+async function useAccount(id){
+  if (!id) return;
+  if (!LS.get('ep_owner', null)) LS.set('ep_owner', id);
+  const before = acctKey('hist');
+  LS.set('ep_acct', id);
+  if (acctKey('hist') === before) return;
+  S = {}; L = null; H = (await idb.get(acctKey('hist')).catch(() => null)) || []; aggMemo.clear();
 }
 function setUpd(){ $('#upd').textContent = demo ? 'Sample data' : S.at ? 'Updated ' + ago(S.at) : '' }
 
@@ -273,7 +316,7 @@ async function loadLibrary(){
   if (libLoading || demo) return;
   libLoading = true;
   try {
-    const cache = await idb.get('lib').catch(() => null);
+    const cache = await idb.get(acctKey('lib')).catch(() => null);
     if (cache && !L){ L = cache; render() }
     const first = await api('/me/tracks?limit=50');
     const total = first.total, lim = first.limit || 50;
@@ -287,7 +330,7 @@ async function loadLibrary(){
       const el = $('#libprog'); if (el) el.textContent = `Reading your liked songs… ${fmtN(items.length)} of ${fmtN(total)}`;
     }
     L = {key, total, items, at:Date.now()};
-    await idb.set('lib', L).catch(() => {});
+    await idb.set(acctKey('lib'), L).catch(() => {});
   } catch(e){ if (!L) L = {err:true} }
   finally { libLoading = false; render() }
 }
@@ -297,6 +340,7 @@ function parseHist(j){
   if (j && j.app === 'earprint' && Array.isArray(j.plays)) return j.plays.filter(p => p && p.t);
   if (!Array.isArray(j)) return [];
   return j.map(r => {
+    if (!r || typeof r !== 'object') return null;
     if ('ts' in r){                       // Extended streaming history
       const pod = !r.master_metadata_track_name && r.episode_name;
       const tr = r.master_metadata_track_name || r.episode_name; if (!tr) return null;
@@ -307,7 +351,7 @@ function parseHist(j){
     if ('endTime' in r){                  // Basic account data (last year only)
       const pod = !r.trackName && r.episodeName;
       const tr = r.trackName || r.episodeName; if (!tr) return null;
-      const p = {t:Date.parse(r.endTime.replace(' ','T') + 'Z'), ms:r.msPlayed || 0, tr, ar:pod ? (r.podcastName || '') : (r.artistName || ''), al:'', u:'', s:'x'};
+      const p = {t:Date.parse(r.endTime.replace(' ','T') + 'Z'), ms:r.msPlayed || 0, tr, ar:pod ? (r.podcastName || '') : (r.artistName || ''), al:'', u:'', s:'b'};
       if (pod) p.p = 1;
       return p;
     }
@@ -325,45 +369,54 @@ async function unzip(file){
     if (!/Streaming_?History.*\.json$/i.test(name)) continue;
     const start = lho + 30 + dv.getUint16(lho+26, true) + dv.getUint16(lho+28, true);
     const data = buf.subarray(start, start + size);
-    let text;
+    let text = '';                        // stays empty, and so unreadable, if this file is damaged
+    try {
     if (method === 0) text = td.decode(data);
     else if (method === 8) text = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
-    else continue;
+    } catch(e){}
     out.push(text);
   }
   if (!out.length) throw new Error('No listening-history files were found inside that zip.');
   return out;
 }
 const pkey = p => Math.round(p.t/1000) + '|' + p.tr;
+// Sources, best first: x = Spotify's extended history, b = its basic account data, a = seen by this app or the collector.
+// Within the period a better source covers, it replaces the others, so nothing is counted twice.
+function mergePlays(base, recs){
+  const span = {x:[Infinity,-Infinity], b:[Infinity,-Infinity]};
+  for (const l of [base, recs]) for (const p of l){ const r = span[p.s]; if (r){ if (p.t < r[0]) r[0] = p.t; if (p.t > r[1]) r[1] = p.t } }
+  const within = (p,k) => p.t >= span[k][0] && p.t <= span[k][1];
+  const keep = p => p.s === 'x' || !(within(p,'x') || (p.s === 'a' && within(p,'b')));
+  const seen = new Set(), out = [];
+  for (const l of [base, recs]) for (const p of l){ if (!keep(p)) continue; const k = pkey(p); if (!seen.has(k)){ seen.add(k); out.push(p) } }
+  return out.sort((a,b) => a.t - b.t);
+}
+async function addPlays(recs){
+  const before = H.length;
+  H = await idb.update(acctKey('hist'), old => mergePlays(old || [], recs));
+  aggMemo.clear();
+  return H.length - before;
+}
 async function importFiles(files){
   toast('Reading your history…', 60000);
   try {
-    let recs = [];
+    const recs = []; let total = 0, bad = 0;
     for (const f of files){
       const texts = /\.zip$/i.test(f.name) || /zip/.test(f.type) ? await unzip(f) : [await f.text()];
-      for (const t of texts){ try { for (const p of parseHist(JSON.parse(t))) recs.push(p) } catch(e){} }
+      for (const t of texts){ total++; try { for (const p of parseHist(JSON.parse(t))) recs.push(p) } catch(e){ bad++ } }
     }
     if (!recs.length) throw new Error("Couldn't find any listening history in that file.");
-    let maxX = 0; for (const p of recs) if (p.s === 'x' && p.t > maxX) maxX = p.t;
-    // Spotify's file is the real record: it replaces plays this app noted for the same period.
-    const base = H.filter(p => !(p.s === 'a' && p.t <= maxX));
-    const seen = new Set(base.map(pkey)); let added = 0;
-    for (const p of recs){ const k = pkey(p); if (!seen.has(k)){ seen.add(k); base.push(p); added++ } }
-    base.sort((a,b) => a.t - b.t);
-    H = base; aggMemo.clear();
-    await idb.set('hist', H);
-    toast(`Added ${fmtN(added)} plays. Your record now has ${fmtN(H.length)}.`, 5000);
+    const added = await addPlays(recs);
+    const sum = added > 0 ? `Added ${fmtN(added)} plays.` : 'Your history is up to date.';
+    toast(bad ? `${sum} But ${bad} of ${total} files could not be read, so some plays are missing. Download the file again and re-import it.` : `${sum} Your record now has ${fmtN(H.length)}.`, bad ? 15000 : 5000);
     render();
     setTimeout(() => { const s = $('#history'); if (s) s.scrollIntoView({behavior:'smooth'}) }, 50);
   } catch(e){ toast(e.message || 'That file could not be read.', 6000) }
 }
 async function recordRecent(items){
   if (demo || !items || !items.length) return;
-  const last = H.length ? H[H.length-1].t : 0;
-  const add = items.filter(x => x.track).map(x => ({t:Date.parse(x.played_at), ms:x.track.duration_ms || 0, tr:x.track.name, ar:(x.track.artists||[])[0]?.name || '', al:x.track.album?.name || '', u:x.track.uri || '', s:'a'})).filter(p => p.t > last).sort((a,b) => a.t - b.t);
-  if (!add.length) return;
-  H.push(...add); aggMemo.clear();
-  await idb.set('hist', H).catch(() => {});
+  const recs = items.filter(x => x.track).map(x => ({t:Date.parse(x.played_at), ms:x.track.duration_ms || 0, tr:x.track.name, ar:(x.track.artists||[])[0]?.name || '', al:x.track.album?.name || '', u:x.track.uri || '', s:'a'}));
+  try { await addPlays(recs) } catch(e){ H = mergePlays(H, recs); aggMemo.clear() } // could not save: show them anyway
 }
 async function share(name, text, type){
   const blob = new Blob([text], {type});
@@ -377,9 +430,10 @@ async function share(name, text, type){
 const stamp = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') };
 const backupJSON = () => share(`earprint-backup-${stamp()}.json`, JSON.stringify({app:'earprint', v:1, saved:new Date().toISOString(), plays:H}), 'application/json');
 const backupCSV = () => {
-  const q = v => '"' + String(v ?? '').replace(/"/g,'""') + '"';
+  // A leading apostrophe stops spreadsheets from running a title such as "=..." as a formula.
+  const q = v => '"' + String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g,'""') + '"';
   const lines = ['played_at,ms_played,track,artist,album,spotify_uri,podcast,skipped,source'];
-  for (const p of H) lines.push([new Date(p.t).toISOString(), p.ms, q(p.tr), q(p.ar), q(p.al), p.u, p.p ? 1 : 0, p.k ? 1 : 0, p.s === 'x' ? 'spotify_export' : p.s === 'a' ? 'recorded_by_app' : 'sample'].join(','));
+  for (const p of H) lines.push([new Date(p.t).toISOString(), p.ms, q(p.tr), q(p.ar), q(p.al), p.u, p.p ? 1 : 0, p.k ? 1 : 0, p.s === 'x' ? 'spotify_export' : p.s === 'b' ? 'spotify_account_data' : p.s === 'a' ? 'recorded_by_app' : 'sample'].join(','));
   share(`earprint-history-${stamp()}.csv`, lines.join('\n'), 'text/csv');
 };
 
@@ -442,6 +496,7 @@ function vLogin(){
   </div></div>`;
 }
 function vMain(){
+  if (!S.at && !demo && loadErr) return `<div class="wrap center"><div class="card"><h2>That didn't load</h2><p>${esc(loadErr)}</p><div class="btns"><button class="btn" data-act="retry">Try again</button><button class="btn ghost" data-act="logout">Log out</button></div></div></div>`;
   if (!S.at && !demo) return '<div class="center"><p class="muted">Fetching your listening from Spotify…</p></div>';
   const A = (S.top?.artists?.[range]?.items) || [], T = (S.top?.tracks?.[range]?.items) || [];
   return (demo ? `<div class="banner"><div class="wrap"><span>You're looking at made-up sample data.</span><button data-act="undemo">Use my Spotify</button></div></div>` : '')
@@ -509,7 +564,7 @@ function vRecent(){
   </div></section>`;
 }
 function vHistory(){
-  const hasX = H.some(p => p.s === 'x' || p.s === 'demo');
+  const hasX = H.some(p => p.s === 'x' || p.s === 'b' || p.s === 'demo');
   const request = `<div class="card"><h3 style="margin-top:0">Get every play since you joined Spotify</h3>
     <ol>
       <li>Open <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener">spotify.com/account/privacy</a> and log in.</li>
@@ -633,10 +688,11 @@ app.addEventListener('click', e => {
   else if (a === 'import'){ $('#file').click() }
   else if (a === 'bjson'){ backupJSON() }
   else if (a === 'bcsv'){ backupCSV() }
-  else if (a === 'logout'){ LS.del('ep_tok'); LS.del('ep_snap'); S = {}; mode = 'login'; render() }
+  else if (a === 'retry'){ loadErr = ''; render(); refresh() }
+  else if (a === 'logout'){ loadErr = ''; LS.del('ep_tok'); LS.del('ep_snap'); S = {}; mode = 'login'; render() }
   else if (a === 'delhist'){
     if (!delArm){ delArm = true; render(); setTimeout(() => { delArm = false; if (mode === 'main') render() }, 5000); return }
-    delArm = false; H = []; aggMemo.clear(); idb.del('hist').catch(() => {}); toast('Stored history deleted.'); render();
+    delArm = false; H = []; aggMemo.clear(); idb.del(acctKey('hist')).catch(() => {}); toast('Stored history deleted.'); render();
   }
 });
 app.addEventListener('submit', e => {
@@ -661,12 +717,12 @@ setInterval(setUpd, 30000);
 
 // ---------- start ----------
 (async () => {
-  H = (await idb.get('hist').catch(() => null)) || [];
+  H = (await idb.get(acctKey('hist')).catch(() => null)) || [];
   try { await handleCallback() } catch(e){ toast(e.message, 6000) }
   const tok = LS.get('ep_tok', null);
   if (!tok){ mode = clientId() ? 'login' : 'setup'; render(); return }
   S = LS.get('ep_snap', {});
-  L = (await idb.get('lib').catch(() => null)) || null;
+  L = (await idb.get(acctKey('lib')).catch(() => null)) || null;
   mode = 'main'; render();
   refresh();
 })();

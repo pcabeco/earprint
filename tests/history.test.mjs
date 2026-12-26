@@ -1,0 +1,135 @@
+// Run with: node --test tests/*.mjs
+// Loads the real code out of index.html, with small stand-ins for the browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const cut = (a, b) => html.slice(html.indexOf(a), html.indexOf(b));
+
+function history() {
+  const code = cut('function parseHist', 'async function share') + cut('const dayKey', '// ---------- views');
+  return new Function('db', `let H=[],aggMemo=new Map(),demo=false,msg='';
+    const idb={update:async(k,f)=>{ if(db.fail) throw new Error('db'); const v=f(db[k]&&[...db[k]]); if(v!==undefined) db[k]=v; return [...db[k]] }};
+    const acctKey=k=>k,toast=m=>{msg=m},fmtN=String,render=()=>{},setTimeout=()=>{};
+    ${code}
+    return {importFiles,recordRecent,unzip,parseHist,agg,get H(){return H},set H(v){H=v},get msg(){return msg}}`);
+}
+const open = db => history()(db);
+const day = 864e5, T = Date.UTC(2026, 11, 1);
+const api = (t, n) => ({played_at: new Date(t).toISOString(), track: {name: n, duration_ms: 200000, artists: [{name: 'Art'}], album: {name: 'Al'}, uri: 'spotify:track:' + n}});
+const ext = (t, n, ms = 180000) => ({ts: new Date(t).toISOString(), ms_played: ms, master_metadata_track_name: n, master_metadata_album_artist_name: 'Art', ip_addr: '9.9.9.9'});
+const file = (o, name = 'Streaming_History_Audio.json') => new File([typeof o === 'string' ? o : JSON.stringify(o)], name);
+
+test('opening twice does not double-count, and late plays fill a gap', async () => {
+  const h = open({});
+  await h.recordRecent([api(T + 2 * day, 'b'), api(T, 'a')]);
+  await h.recordRecent([api(T + 2 * day, 'b'), api(T + day, 'mid'), api(T, 'a')]);
+  assert.deepEqual(h.H.map(p => p.tr), ['a', 'mid', 'b']);
+});
+
+test('200,000 plays import, replace recorded ones and re-import cleanly', async () => {
+  const h = open({}), n = 200000, rows = [];
+  await h.recordRecent([api(T + 10 * day, 'covered'), api(T + 40 * day, 'newer')]);
+  for (let i = 0; i < n; i++) rows.push(ext(T + 30 * day - (n - 1 - i) * 18e5, 's' + i % 500, i % 5 ? 180000 : 5000));
+  await h.importFiles([file(rows)]);
+  assert.equal(h.H.length, n + 1);
+  assert.ok(!JSON.stringify(h.H.slice(0, 50)).includes('9.9.9.9'), 'IP address is dropped');
+  await h.importFiles([file(rows)]);
+  await h.importFiles([file({app: 'earprint', v: 1, plays: h.H})]);
+  assert.equal(h.H.length, n + 1);
+  assert.equal(h.agg('all').plays, n + 1);
+});
+
+test('a second tab cannot overwrite an import', async () => {
+  const db = {}, a = open(db), b = open(db);
+  await a.recordRecent([api(T + 40 * day, 'a')]);
+  await b.importFiles([file([ext(T, 'x1'), ext(T + day, 'x2')])]);
+  await a.recordRecent([api(T + 41 * day, 'later')]);
+  assert.deepEqual(db.hist.map(p => p.tr), ['x1', 'x2', 'a', 'later']);
+});
+
+test('a failed read at startup does not erase stored history', async () => {
+  const db = {hist: [{t: T, ms: 1, tr: 'old', ar: '', s: 'x'}]}, h = open(db);
+  h.H = [];                                   // what a failed read leaves in memory
+  await h.recordRecent([api(T + day, 'new')]);
+  assert.deepEqual(db.hist.map(p => p.tr), ['old', 'new']);
+  db.fail = true;
+  await h.recordRecent([api(T + 2 * day, 'unsaved')]);
+  assert.equal(h.H.length, 3);
+  assert.equal(db.hist.length, 2);
+});
+
+test('basic data, then extended history, counts each play once', async () => {
+  const h = open({});
+  const basic = [0, 1, 2].map(i => ({endTime: new Date(T + i * day).toISOString().slice(0, 16).replace('T', ' '), artistName: 'Art', trackName: 's' + i, msPlayed: 1000}));
+  await h.importFiles([file(basic, 'StreamingHistory_music_0.json')]);
+  assert.equal(h.H.length, 3);
+  await h.importFiles([file([ext(T - day, 's9'), ...[0, 1, 2].map(i => ext(T + i * day + 25000, 's' + i))])]);
+  assert.equal(h.H.length, 4);
+});
+
+test('an old backup does not bring back replaced plays', async () => {
+  const h = open({});
+  await h.recordRecent([api(T + day + 3000, 'x2')]);
+  const backup = file({app: 'earprint', plays: [...h.H]}, 'b.json');
+  await h.importFiles([file([ext(T, 'x1'), ext(T + 2 * day, 'x3')])]);
+  await h.importFiles([backup]);
+  assert.deepEqual(h.H.map(p => p.tr), ['x1', 'x3']);
+});
+
+test('an unreadable file is reported, not hidden', async () => {
+  const h = open({});
+  await h.importFiles([file([null, ext(T, 'ok')]), file('[{"ts":"2020', 'cut.json')]);
+  assert.equal(h.H.length, 1);
+  assert.match(h.msg, /1 of 2 files could not be read/);
+});
+
+// ---------- login ----------
+function login(reply, tok) {
+  const store = {ep_tok: tok}, calls = {token: 0, api: 0};
+  const LS = {get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = v }, del: k => { delete store[k] }};
+  const fetch = async (u, o) => {
+    const isTok = u.includes('/api/token'); calls[isTok ? 'token' : 'api']++;
+    const r = await reply(isTok, isTok ? Object.fromEntries(o.body) : o.headers.Authorization, calls);
+    return {ok: r.status < 400, status: r.status, headers: {get: () => r.retry ?? null}, json: async () => r.body ?? {}};
+  };
+  const f = new Function('LS', 'fetch', 'const clientId=()=>"id",sleep=async()=>{};' + cut('async function tokenReq', 'async function handleCallback') + cut('const authErr', 'const topItems') + 'return {api}')(LS, fetch);
+  return {...f, store, calls};
+}
+const later = () => Date.now() + 1e6;
+
+test('ten parallel requests renew a rejected login once', async () => {
+  let good = 'r1';
+  const l = login(async (isTok, x) => {
+    if (!isTok) return {status: x === 'Bearer new' ? 200 : 401};
+    if (x.refresh_token !== good) return {status: 400, body: {error: 'invalid_grant'}};
+    good = 'r2'; return {status: 200, body: {access_token: 'new', refresh_token: 'r2'}};
+  }, {access: 'old', refresh: 'r1', exp: later()});
+  await Promise.all(Array.from({length: 10}, () => l.api('/x')));
+  assert.equal(l.calls.token, 1);
+  assert.equal(l.store.ep_tok.refresh, 'r2');
+});
+
+test('being offline or a Spotify outage keeps the login; invalid_grant ends it', async () => {
+  const old = () => ({access: 'old', refresh: 'r1', exp: 0});
+  const off = login(async () => { throw new TypeError('Load failed') }, old());
+  await assert.rejects(off.api('/x'), e => !e.auth); assert.ok(off.store.ep_tok);
+  const down = login(async () => ({status: 503}), old());
+  await assert.rejects(down.api('/x'), e => !e.auth); assert.ok(down.store.ep_tok);
+  const gone = login(async () => ({status: 400, body: {error: 'invalid_grant'}}), old());
+  await assert.rejects(gone.api('/x'), e => e.auth); assert.ok(!gone.store.ep_tok);
+});
+
+test('a long rate limit fails with a message instead of waiting', async () => {
+  const l = login(async () => ({status: 429, retry: '3600'}), {access: 'a', refresh: 'r', exp: later()});
+  await assert.rejects(l.api('/x'), /60 minutes/); assert.equal(l.calls.api, 1);
+  const s = login(async (t, x, c) => ({status: c.api < 3 ? 429 : 200, retry: '1'}), {access: 'a', refresh: 'r', exp: later()});
+  await s.api('/x'); assert.equal(s.calls.api, 3);
+});
+
+test('titles cannot run as formulas in the CSV', () => {
+  const q = new Function(cut("  const q = v =>", "  const lines = ['played_at") + 'return q')();
+  assert.equal(q('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
+  assert.equal(q('Normal'), '"Normal"');
+});
