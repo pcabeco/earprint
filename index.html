@@ -553,7 +553,7 @@ function vHistory(){
     <div class="btns">
       ${demo ? '' : `<button class="btn" data-act="import">${hasX ? 'Import a newer file' : 'Import history file'}</button><button class="btn ghost" data-act="bjson">Save backup</button><button class="btn ghost" data-act="bcsv">Export spreadsheet (CSV)</button>`}
     </div>
-    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device.Spotify only hands over your last 50 plays, so long breaks leave gaps here. A newer history file from Spotify fills them, without duplicates.</p>`}
+    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device. Spotify only hands over your last 50 plays, so long breaks leave gaps here. A newer history file from Spotify fills them, without duplicates.</p>`}
     ${hasX ? '' : `<div style="margin-top:24px">${request}</div>`}
   </div></section>`;
 }
