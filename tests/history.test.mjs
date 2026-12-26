@@ -133,3 +133,28 @@ test('titles cannot run as formulas in the CSV', () => {
   assert.equal(q('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
   assert.equal(q('Normal'), '"Normal"');
 });
+
+// ---------- hourly collector ----------
+test('collector: loads new months once, overlaps with live plays, and reports a bad key', async () => {
+  const line = (t, n) => JSON.stringify({t, ms: 200000, tr: n, ar: 'Art', al: 'Al', u: 'spotify:track:' + n, s: 'a'}) + '\n';
+  const remote = {'2026-11.jsonl': line(T - day, 'nov'), '2026-12.jsonl': line(T, 'a') + line(T + day, 'b')};
+  const store = {ep_gh: 'key'}, asked = []; let status = 200;
+  const LS = {get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = v }, del: k => { delete store[k] }};
+  const fetch = async u => {
+    const name = u.split('/contents/plays')[1].slice(1); asked.push(name);
+    return {status, ok: status === 200, text: async () => remote[name], json: async () => [{name: '.gitkeep', sha: '0'}, ...Object.keys(remote).map(n => ({name: n, sha: String(remote[n].length)}))]};
+  };
+  const db = {}, code = cut('function parseHist', '// ---------- hourly collector') + cut('// ---------- hourly collector', 'function vCollector');
+  const h = new Function('db', 'LS', 'fetch', `let H=[],aggMemo=new Map(),demo=false;const DATA_REPO='o/r',acctKey=k=>k,toast=()=>{},fmtN=String,render=()=>{};
+    const idb={update:async(k,f)=>db[k]=f(db[k])};${code};return {syncCollector,recordRecent,get H(){return H},get err(){return colErr}}`)(db, LS, fetch);
+  assert.equal(await h.syncCollector(), 3);
+  await h.recordRecent([api(T + day, 'b'), api(T + 2 * day, 'live')]);
+  assert.deepEqual(h.H.map(p => p.tr), ['nov', 'a', 'b', 'live']);
+  asked.length = 0; await h.syncCollector();
+  assert.deepEqual(asked, [''], 'unchanged months are not downloaded again');
+  remote['2026-12.jsonl'] += line(T + 3 * day, 'c'); asked.length = 0;
+  assert.equal(await h.syncCollector(), 1);
+  assert.deepEqual(asked, ['', '2026-12.jsonl']);
+  status = 401; await h.syncCollector(); assert.match(h.err, /no longer accepts/);
+  assert.equal(h.H.length, 5);
+});

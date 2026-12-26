@@ -101,7 +101,7 @@ button.chip[aria-pressed=true]{background:var(--sun);color:#251a05;font-weight:6
 .center .card{max-width:560px;width:100%}
 .big{font-size:clamp(40px,11vw,64px);margin-bottom:14px}
 label{display:block;font-weight:600;margin:16px 0 6px}
-input[type=text]{width:100%;font:16px Inter,sans-serif;min-height:46px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=text],input[type=password]{width:100%;font:16px Inter,sans-serif;min-height:46px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .copy{display:flex;gap:8px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 6px 6px 14px}
 .copy code{flex:1;overflow-wrap:anywhere;font-size:14px}
 .banner{background:var(--sun);color:#251a05;font-weight:600;font-size:14px;padding:8px 0}
@@ -131,6 +131,8 @@ footer{padding:36px 0 60px;border-top:1px solid var(--line);color:var(--mute);fo
 // Spotify Client ID of the Earprint developer app. It is public, not a secret. Never put the Client Secret here.
 const CLIENT_ID_DEFAULT = 'd947b112b94d49c08fe77b2723057961';
 const SCOPES = 'user-top-read user-read-recently-played user-library-read playlist-read-private user-follow-read user-read-currently-playing';
+// Private repository the optional hourly collector writes to. Read with a key the owner pastes into the app.
+const DATA_REPO = 'pcabeco/earprint-data';
 const RANGES = [['short_term','4 weeks'],['medium_term','6 months'],['long_term','12 months']];
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/,'');
 
@@ -286,6 +288,7 @@ async function refresh(){
     RANGES.forEach(([r], i) => { top.artists[r] = tops[i*2]; top.tracks[r] = tops[i*2+1] });
     S = {me, now, recent, pl:pl ? pl.total : null, fol:fol && fol.artists ? fol.artists.total : null, top, at:Date.now()};
     LS.set('ep_snap', S); loadErr = '';
+    await syncCollector();
     await recordRecent(recent && recent.items);
     render();
     if (missed) toast('Spotify did not send everything. Some sections show earlier data.');
@@ -418,6 +421,47 @@ async function recordRecent(items){
   const recs = items.filter(x => x.track).map(x => ({t:Date.parse(x.played_at), ms:x.track.duration_ms || 0, tr:x.track.name, ar:(x.track.artists||[])[0]?.name || '', al:x.track.album?.name || '', u:x.track.uri || '', s:'a'}));
   try { await addPlays(recs) } catch(e){ H = mergePlays(H, recs); aggMemo.clear() } // could not save: show them anyway
 }
+// ---------- hourly collector ----------
+const collectorOn = () => !!LS.get('ep_gh', null) && acctKey('hist') === 'hist';
+let colErr = '';
+async function gh(path, raw){
+  let r;
+  try {
+    r = await fetch(`https://api.github.com/repos/${DATA_REPO}/contents/${path}`, {cache:'no-store', headers:{Authorization:'Bearer ' + LS.get('ep_gh', ''), Accept:raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json'}});
+  } catch(e){ throw new Error("Couldn't reach GitHub.") }
+  if (r.status === 401) throw new Error('GitHub no longer accepts this key. Create a new one and paste it here.');
+  if (r.status === 404 || r.status === 403) throw new Error("This key can't read " + DATA_REPO + '. Check its repository access and Contents permission.');
+  if (!r.ok) throw new Error('GitHub error ' + r.status + '.');
+  return raw ? r.text() : r.json();
+}
+// Only months that changed since the last visit are downloaded.
+async function syncCollector(){
+  if (demo || !collectorOn()) return 0;
+  let added = 0; colErr = '';
+  try {
+    const files = (await gh('plays')).filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f.name));
+    const known = LS.get('ep_ghsha', {}), changed = files.filter(f => known[f.name] !== f.sha), recs = [];
+    for (const f of changed) for (const line of (await gh('plays/' + f.name, true)).split('\n')) if (line.trim()) recs.push(JSON.parse(line));
+    if (recs.length) added = await addPlays(recs.filter(p => p && p.t && p.tr));
+    for (const f of changed) known[f.name] = f.sha;
+    LS.set('ep_ghsha', known);
+    const newest = recs.reduce((m,p) => Math.max(m, p.t), LS.get('ep_ghlast', 0)); if (newest) LS.set('ep_ghlast', newest);
+  } catch(e){ colErr = e.message || 'The collected plays could not be read.' }
+  return added;
+}
+function vCollector(){
+  if (demo || acctKey('hist') !== 'hist') return '';
+  if (!LS.get('ep_gh', null)) return `<div class="card" style="margin-top:24px"><h3 style="margin-top:0">Hourly collector</h3>
+    <p>Loads the plays your GitHub collector saved while Earprint was closed.</p>
+    <form id="ghf"><label for="ghk">GitHub key (read-only)</label><input type="password" id="ghk" autocomplete="off" placeholder="github_pat_…">
+    <div class="btns"><button class="btn" type="submit">Connect</button></div></form>
+    <p class="note" style="margin-top:12px">The key stays on this device and is sent only to GitHub. SETUP.md explains how to create it.</p></div>`;
+  const last = LS.get('ep_ghlast', 0), stale = last && Date.now() - last > 7*864e5;
+  return `<div class="card" style="margin-top:24px"><h3 style="margin-top:0">Hourly collector</h3>
+    <p>${colErr ? esc(colErr) : last ? `On. Newest collected play: ${fmtDate(last)}.` : 'Connected. Nothing collected yet.'}</p>
+    ${!colErr && stale ? `<p>Nothing new for a week. If you have been listening, the collector may need reconnecting: <a href="https://github.com/${DATA_REPO}/actions" target="_blank" rel="noopener">check it on GitHub</a>.</p>` : ''}
+    <div class="btns"><button class="btn ghost sm" data-act="ghoff">Remove key from this device</button></div></div>`;
+}
 async function share(name, text, type){
   const blob = new Blob([text], {type});
   try {
@@ -492,7 +536,7 @@ function vLogin(){
     <h1 class="big">Your ears, in numbers.</h1>
     <p>Top artists and songs over three time spans, what you played today, how your library grew and, once you import it, every play since you joined Spotify.</p>
     <div class="btns"><button class="btn" data-act="login">Connect Spotify</button><button class="btn ghost" data-act="demo">Sample data</button></div>
-    <p class="note" style="margin-top:18px">Your data goes only between this device and Spotify. <button class="chip" data-act="setup">Change Client ID</button></p>
+    <p class="note" style="margin-top:18px">Your data goes only between this device, Spotify and, if you use the collector, your own private GitHub repository. <button class="chip" data-act="setup">Change Client ID</button></p>
   </div></div>`;
 }
 function vMain(){
@@ -574,7 +618,7 @@ function vHistory(){
     </ol>
     <p class="note">The zip stays on your device. Earprint reads it here and never sends it anywhere.</p>
     <div class="btns"><button class="btn" data-act="import">Import history file</button></div></div>`;
-  if (!H.length) return `<section class="sec" id="history"><div class="wrap"><h2>Your whole story</h2><p class="sub">Nothing recorded yet.</p>${request}</div></section>`;
+  if (!H.length) return `<section class="sec" id="history"><div class="wrap"><h2>Your whole story</h2><p class="sub">Nothing recorded yet.</p>${request}${vCollector()}</div></section>`;
   const ys = years(); if (hy !== 'all' && !ys.includes(hy)) hy = 'all';
   const g = agg(hy);
   const recFrom = H.find(p => p.s === 'a');
@@ -608,8 +652,9 @@ function vHistory(){
     <div class="btns">
       ${demo ? '' : `<button class="btn" data-act="import">${hasX ? 'Import a newer file' : 'Import history file'}</button><button class="btn ghost" data-act="bjson">Save backup</button><button class="btn ghost" data-act="bcsv">Export spreadsheet (CSV)</button>`}
     </div>
-    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device. Spotify only hands over your last 50 plays, so long breaks leave gaps here. A newer history file from Spotify fills them, without duplicates.</p>`}
+    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device. ${collectorOn() ? 'The hourly collector fills in what you play while Earprint is closed.' : 'Spotify only hands over your last 50 plays, so long breaks leave gaps here.'} A newer history file from Spotify fills any gaps, without duplicates.</p>`}
     ${hasX ? '' : `<div style="margin-top:24px">${request}</div>`}
+    ${vCollector()}
   </div></section>`;
 }
 function vLibrary(){
@@ -690,14 +735,21 @@ app.addEventListener('click', e => {
   else if (a === 'bcsv'){ backupCSV() }
   else if (a === 'retry'){ loadErr = ''; render(); refresh() }
   else if (a === 'logout'){ loadErr = ''; LS.del('ep_tok'); LS.del('ep_snap'); S = {}; mode = 'login'; render() }
+  else if (a === 'ghoff'){ LS.del('ep_gh'); LS.del('ep_ghsha'); LS.del('ep_ghlast'); colErr = ''; render() }
   else if (a === 'delhist'){
     if (!delArm){ delArm = true; render(); setTimeout(() => { delArm = false; if (mode === 'main') render() }, 5000); return }
-    delArm = false; H = []; aggMemo.clear(); idb.del(acctKey('hist')).catch(() => {}); toast('Stored history deleted.'); render();
+    delArm = false; H = []; aggMemo.clear(); LS.del('ep_ghsha'); idb.del(acctKey('hist')).catch(() => {}); toast('Stored history deleted.'); render();
   }
 });
 app.addEventListener('submit', e => {
-  if (e.target.id !== 'cidf') return;
   e.preventDefault();
+  if (e.target.id === 'ghf'){
+    const k = $('#ghk').value.trim(); if (!k) return;
+    LS.set('ep_gh', k); LS.del('ep_ghsha'); toast('Checking the key…', 20000);
+    syncCollector().then(n => { if (colErr){ LS.del('ep_gh'); toast(colErr, 8000) } else { toast(n > 0 ? `Connected. Added ${plays(n)}.` : 'Connected.'); render() } });
+    return;
+  }
+  if (e.target.id !== 'cidf') return;
   const v = $('#cid').value.trim();
   if (!/^[0-9a-f]{32}$/i.test(v)){ toast('That does not look like a Client ID: it should be 32 letters and numbers.'); return }
   LS.set('ep_client', v); LS.del('ep_tok'); mode = 'login'; render();

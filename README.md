@@ -14,7 +14,7 @@ A personal dashboard of your Spotify listening, as one web page you can install 
 
 ## Where your data goes
 
-Earprint has no server of its own. Your browser talks directly to Spotify and keeps your history, login and settings on your device. This repository contains only code. Fonts load from Google Fonts.
+Earprint has no server of its own. Your browser talks directly to Spotify (and, if you use the collector, to your private GitHub repository) and keeps your history, login and settings on your device. This repository contains only code. Fonts load from Google Fonts.
 
 It asks Spotify for read-only access, so it cannot change your account or control playback. The Client ID in the code is public by design; the app uses [PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow) and has no client secret.
 
@@ -27,13 +27,17 @@ Spotify's API only returns the last 50 plays. For everything since you joined:
 
 Importing again later fills gaps without counting anything twice. Use **Save backup** now and then, because the history lives only on that device.
 
+## Hourly collector (optional)
+
+A scheduled GitHub Actions job in a separate private repository saves new plays every hour, so nothing depends on opening the app. Earprint reads them with a read-only GitHub key that stays on your device. See [SETUP.md](SETUP.md#optional-the-hourly-collector).
+
 ## Use it with your own Spotify account
 
 A personal Spotify developer app only works for its owner and a few people they add, so make your own copy. You need Spotify Premium.
 
 1. Fork this repository and turn on GitHub Pages (**Settings → Pages**, branch `main`, folder `/`).
 2. Create an app at https://developer.spotify.com/dashboard with your Pages address as the redirect URI, including the final slash.
-3. Put its Client ID in `CLIENT_ID_DEFAULT` near the top of the script in `index.html`.
+3. Put its Client ID in `CLIENT_ID_DEFAULT` near the top of the script in `index.html`. For the collector, also change the repository and Client ID in `index.html` and `collector/connect.py`.
 
 [SETUP.md](SETUP.md) has the detailed steps, including installing it on an iPhone.
 
@@ -43,7 +47,8 @@ A personal Spotify developer app only works for its owner and a few people they 
 |---|---|
 | `index.html` | The whole app: styles, logic and views. No build step, no dependencies |
 | `manifest.webmanifest`, `icon-*.png` | What makes it installable |
-| `tests/` | Tests for history imports, merging and login renewal |
+| `collector/connect.py` | Connects the hourly collector to Spotify |
+| `tests/` | Tests for history imports, merging, login renewal and the collector |
 
 Run it locally, then open http://127.0.0.1:8000 (sample data works straight away; a real login also needs `http://127.0.0.1:8000/` as a redirect URI):
 
