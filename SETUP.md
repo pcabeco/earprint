@@ -32,11 +32,9 @@ The code lives in the public repository https://github.com/pcabeco/earprint (onl
 
 1. Open your https://pcabeco.github.io/earprint/ address in **Safari**.
 2. Tap **Share → Add to Home Screen → Add**.
-3. Open **Earprint** from your home screen, paste the Client ID, then tap **Connect Spotify** and approve.
+3. Open **Earprint** from your home screen, tap **Connect Spotify** and approve. The Client ID is already built in.
 
 Log in from the home-screen icon, not from the Safari tab: on iPhone, the installed app keeps its own separate storage.
-
-*Tip:* to skip pasting the Client ID, open `index.html` on GitHub (pencil icon to edit). Put your ID between the quotes in `const CLIENT_ID_DEFAULT = '';` and commit.
 
 From then on, the app refreshes every time you open it, or when you pull down at the top or tap the refresh arrow.
 
@@ -49,7 +47,7 @@ Spotify's live connection only shares your last 50 plays. For your complete hist
 3. Spotify says the download can take up to 30 days. When the email arrives, download the zip on your phone (it lands in the Files app).
 4. In Earprint, scroll to **Your whole story** → **Import history file** → pick the zip.
 
-Earprint also saves every play it sees from Spotify's last-50 list each time you open it, so your record keeps growing after the export. Open it at least once a day to avoid gaps. You can also request a fresh export from Spotify now and then and import it; that fills any gaps, and duplicates are skipped.
+Earprint also saves the plays it sees in Spotify's last-50 list whenever you open it. You don't have to open it regularly: a long break only leaves a gap in **Your whole story**. Request a fresh file from Spotify once or twice a year and import it; it fills the gaps, and duplicates are skipped.
 
 ## 5. Keep a backup
 

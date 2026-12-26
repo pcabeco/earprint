@@ -128,8 +128,8 @@ footer{padding:36px 0 60px;border-top:1px solid var(--line);color:var(--mute);fo
 <script>
 {
 // ---------- settings ----------
-// Optional: paste your Spotify Client ID between the quotes so you never have to type it in the app.
-const CLIENT_ID_DEFAULT = '';
+// Spotify Client ID of the Earprint developer app. It is public, not a secret. Never put the Client Secret here.
+const CLIENT_ID_DEFAULT = 'd947b112b94d49c08fe77b2723057961';
 const SCOPES = 'user-top-read user-read-recently-played user-library-read playlist-read-private user-follow-read user-read-currently-playing';
 const RANGES = [['short_term','4 weeks'],['medium_term','6 months'],['long_term','12 months']];
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/,'');
@@ -155,6 +155,7 @@ const imgOf = (imgs, small) => { if (!imgs || !imgs.length) return ''; if (!smal
 const tile = (name, img, round) => img
   ? `<img class="th${round?' r':''}" src="${esc(img)}" alt="" loading="lazy" width="48" height="48">`
   : `<span class="th${round?' r':''}" style="--h:${hue(name)}" aria-hidden="true">${esc((String(name||'?').trim()[0]||'?').toUpperCase())}</span>`;
+const plays = n => fmtN(n) + (n === 1 ? ' play' : ' plays');
 const fmtN = n => Math.round(n).toLocaleString();
 const fmtH = ms => { const h = ms/3.6e6; return h >= 100 ? fmtN(h) : h >= 10 ? h.toFixed(0) : h.toFixed(1) };
 const fmtMin = ms => fmtN(ms/60000);
@@ -340,10 +341,10 @@ async function importFiles(files){
     let recs = [];
     for (const f of files){
       const texts = /\.zip$/i.test(f.name) || /zip/.test(f.type) ? await unzip(f) : [await f.text()];
-      for (const t of texts){ try { recs.push(...parseHist(JSON.parse(t))) } catch(e){} }
+      for (const t of texts){ try { for (const p of parseHist(JSON.parse(t))) recs.push(p) } catch(e){} }
     }
     if (!recs.length) throw new Error("Couldn't find any listening history in that file.");
-    const xs = recs.filter(p => p.s === 'x'), maxX = xs.length ? Math.max(...xs.map(p => p.t)) : 0;
+    let maxX = 0; for (const p of recs) if (p.s === 'x' && p.t > maxX) maxX = p.t;
     // Spotify's file is the real record: it replaces plays this app noted for the same period.
     const base = H.filter(p => !(p.s === 'a' && p.t <= maxX));
     const seen = new Set(base.map(pkey)); let added = 0;
@@ -521,7 +522,7 @@ function vHistory(){
   if (!H.length) return `<section class="sec" id="history"><div class="wrap"><h2>Your whole story</h2><p class="sub">Nothing recorded yet.</p>${request}</div></section>`;
   const ys = years(); if (hy !== 'all' && !ys.includes(hy)) hy = 'all';
   const g = agg(hy);
-  const xs = H.filter(p => p.s !== 'a'), recFrom = H.find(p => p.s === 'a');
+  const recFrom = H.find(p => p.s === 'a');
   const yearChips = `<div class="chips" role="group" aria-label="Year" style="margin:4px 0 14px"><button class="chip" data-act="hy" data-y="all" aria-pressed="${hy === 'all'}">All time</button>${ys.map(y => `<button class="chip" data-act="hy" data-y="${y}" aria-pressed="${hy === y}">${y}</button>`).join('')}</div>`;
   const topA = g.artists.slice(0, open.has('ha') ? 50 : 10), topT = g.tracks.slice(0, open.has('ht') ? 50 : 10);
   const over = hy === 'all'
@@ -531,11 +532,11 @@ function vHistory(){
   const firstOf = g.artists[0];
   return `<section class="sec" id="history"><div class="wrap">
     <h2>Your whole story</h2>
-    <p class="sub">${fmtN(H.length)} plays from ${fmtDate(H[0].t)} to ${fmtDate(H[H.length-1].t)}.${recFrom ? ` Earprint has been adding new plays since ${fmtDate(recFrom.t)}.` : ''}</p>
+    <p class="sub">${hasX ? '' : 'Only a start: import your history file to see everything since you joined. So far, '}${plays(H.length)} from ${fmtDate(H[0].t)} to ${fmtDate(H[H.length-1].t)}.${recFrom ? ` Earprint has been adding new plays since ${fmtDate(recFrom.t)}.` : ''}</p>
     ${yearChips}
     <div class="figs">${fig(fmtH(g.ms), 'hours of music', true)}${fig(fmtN(g.plays), 'plays')}${fig(fmtN(g.artists.length), 'artists')}${fig(fmtN(g.tracks.length), 'different songs')}${fig(g.streak + ' days', 'longest daily streak')}${g.pod ? fig(fmtH(g.pod), 'hours of podcasts') : ''}</div>
     <div class="two">
-      <div><h3>Top artists by time</h3>${topA.map((a,i) => row(i, {name:a.name, round:true, sub:`${fmtN(a.n)} plays · first heard ${fmtDate(a.first)}`, val:fmtH(a.ms) + ' h'})).join('')}${g.artists.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ha">${open.has('ha') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
+      <div><h3>Top artists by time</h3>${topA.map((a,i) => row(i, {name:a.name, round:true, sub:plays(a.n) + (hasX ? ' · first heard ' + fmtDate(a.first) : ''), val:fmtH(a.ms) + ' h'})).join('')}${g.artists.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ha">${open.has('ha') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
       <div><h3>Most played songs</h3>${topT.map((t,i) => row(i, {name:t.tr, sub:t.ar, val:fmtN(t.n) + '×', url:t.u && t.u.startsWith('spotify:track:') ? 'https://open.spotify.com/track/' + t.u.split(':')[2] : ''})).join('')}${g.tracks.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ht">${open.has('ht') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
     </div>
     <div class="cols2">
@@ -545,14 +546,14 @@ function vHistory(){
     <h3>Moments</h3>
     <div class="figs">
       ${g.best[0] ? fig(fmtH(g.best[1]) + ' h', 'biggest day: ' + fmtDate(dkDate(g.best[0]).getTime())) : ''}
-      ${firstOf ? fig(fmtDate(firstOf.first), 'first play of ' + firstOf.name) : ''}
-      ${fig(g.plays ? Math.round(g.short/g.plays*100) + '%' : '—', 'of plays stopped under 30 seconds')}
+      ${hasX && firstOf ? fig(fmtDate(firstOf.first), 'first play of ' + firstOf.name) : ''}
+      ${hasX ? fig(g.plays ? Math.round(g.short/g.plays*100) + '%' : '—', 'of plays stopped under 30 seconds') : ''}
       ${fig(fmtN(g.days), 'days with music')}
     </div>
     <div class="btns">
       ${demo ? '' : `<button class="btn" data-act="import">${hasX ? 'Import a newer file' : 'Import history file'}</button><button class="btn ghost" data-act="bjson">Save backup</button><button class="btn ghost" data-act="bcsv">Export spreadsheet (CSV)</button>`}
     </div>
-    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device.${xs.length ? '' : ' Plays the app records come from Spotify\'s last-50 list, so open Earprint at least once a day to avoid gaps, or import Spotify\'s file to fill them.'}</p>`}
+    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device.Spotify only hands over your last 50 plays, so long breaks leave gaps here. A newer history file from Spotify fills them, without duplicates.</p>`}
     ${hasX ? '' : `<div style="margin-top:24px">${request}</div>`}
   </div></section>`;
 }
