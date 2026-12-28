@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const cut = (a, b) => html.slice(html.indexOf(a), html.indexOf(b));
@@ -38,7 +39,8 @@ test('200,000 plays import, replace recorded ones and re-import cleanly', async 
   await h.importFiles([file(rows)]);
   await h.importFiles([file({app: 'earprint', v: 1, plays: h.H})]);
   assert.equal(h.H.length, n + 1);
-  assert.equal(h.agg('all').plays, n + 1);
+  assert.equal(h.agg('all').plays, n * 4 / 5 + 1, 'only plays of 30 seconds or more count');
+  assert.equal(h.agg('all').short, n / 5);
 });
 
 test('a second tab cannot overwrite an import', async () => {
@@ -142,7 +144,7 @@ test('collector: loads new months once, overlaps with live plays, and reports a 
   const LS = {get: (k, d) => store[k] ?? d, set: (k, v) => { store[k] = v }, del: k => { delete store[k] }};
   const fetch = async u => {
     const name = u.split('/contents/plays')[1].slice(1); asked.push(name);
-    return {status, ok: status === 200, text: async () => remote[name], json: async () => [{name: '.gitkeep', sha: '0'}, ...Object.keys(remote).map(n => ({name: n, sha: String(remote[n].length)}))]};
+    return {status, ok: status === 200, text: async () => remote[name], blob: async () => new Blob([remote[name]]), json: async () => [{name: '.gitkeep', sha: '0'}, ...Object.keys(remote).map(n => ({name: n, sha: String(remote[n].length)}))]};
   };
   const db = {}, code = cut('function parseHist', '// ---------- hourly collector') + cut('// ---------- hourly collector', 'function vCollector');
   const h = new Function('db', 'LS', 'fetch', `let H=[],aggMemo=new Map(),demo=false;const DATA_REPO='o/r',acctKey=k=>k,toast=()=>{},fmtN=String,render=()=>{};
@@ -155,6 +157,13 @@ test('collector: loads new months once, overlaps with live plays, and reports a 
   remote['2026-12.jsonl'] += line(T + 3 * day, 'c'); asked.length = 0;
   assert.equal(await h.syncCollector(), 1);
   assert.deepEqual(asked, ['', '2026-12.jsonl']);
+  // Full history shared from another device: replaces recorded plays in its period, keeps newer ones, loads once.
+  remote['history.json.gz'] = zlib.gzipSync(JSON.stringify({app: 'earprint', v: 1, plays: [
+    {t: T - 900 * day, ms: 90000, tr: 'old', ar: 'Art', al: '', u: '', s: 'x'}, {t: T + day + 2000, ms: 90000, tr: 'b', ar: 'Art', al: '', u: '', s: 'x'}]}));
+  asked.length = 0; await h.syncCollector();
+  assert.deepEqual(asked, ['', 'history.json.gz']);
+  assert.deepEqual(h.H.map(p => p.tr), ['old', 'b', 'live', 'c']);
+  asked.length = 0; await h.syncCollector(); assert.deepEqual(asked, ['']);
   status = 401; await h.syncCollector(); assert.match(h.err, /no longer accepts/);
-  assert.equal(h.H.length, 5);
+  assert.equal(h.H.length, 4);
 });

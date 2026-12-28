@@ -68,7 +68,7 @@ header{position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top);back
 .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:.5px solid var(--line);border-radius:14px;overflow:hidden;margin:8px 0 6px}
 .fig{padding:16px;border:.5px solid var(--line)}
-.fig b{display:block;font:700 clamp(28px,7vw,42px)/1.05 "Space Grotesk",sans-serif}
+.fig b{display:block;font:700 clamp(26px,7vw,36px)/1.05 "Space Grotesk",sans-serif}
 .fig span{color:var(--mute);font-size:14px}
 .fig.hot b{color:var(--acc)}
 .bars{display:grid;gap:2px}
@@ -410,7 +410,7 @@ async function importFiles(files){
     }
     if (!recs.length) throw new Error("Couldn't find any listening history in that file.");
     const added = await addPlays(recs);
-    const sum = added > 0 ? `Added ${fmtN(added)} plays.` : 'Your history is up to date.';
+    const sum = added > 0 ? `Added ${fmtN(added)} entries, including skipped songs.` : 'Your history is up to date.';
     toast(bad ? `${sum} But ${bad} of ${total} files could not be read, so some plays are missing. Download the file again and re-import it.` : `${sum} Your record now has ${fmtN(H.length)}.`, bad ? 15000 : 5000);
     render();
     setTimeout(() => { const s = $('#history'); if (s) s.scrollIntoView({behavior:'smooth'}) }, 50);
@@ -432,27 +432,36 @@ async function gh(path, raw){
   if (r.status === 401) throw new Error('GitHub no longer accepts this key. Create a new one and paste it here.');
   if (r.status === 404 || r.status === 403) throw new Error("This key can't read " + DATA_REPO + '. Check its repository access and Contents permission.');
   if (!r.ok) throw new Error('GitHub error ' + r.status + '.');
-  return raw ? r.text() : r.json();
+  return raw ? r : r.json();
 }
-// Only months that changed since the last visit are downloaded.
+// The repository holds one file per month from the collector and, if shared, the full history (history.json.gz).
+// Only files that changed since the last visit are downloaded.
 async function syncCollector(){
   if (demo || !collectorOn()) return 0;
-  let added = 0; colErr = '';
+  let added = 0, big = false; colErr = '';
   try {
-    const files = (await gh('plays')).filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f.name));
-    const known = LS.get('ep_ghsha', {}), changed = files.filter(f => known[f.name] !== f.sha), recs = [];
-    for (const f of changed) for (const line of (await gh('plays/' + f.name, true)).split('\n')) if (line.trim()) recs.push(JSON.parse(line));
+    const files = (await gh('plays')).filter(f => f.name === 'history.json.gz' || /^\d{4}-\d{2}\.jsonl$/.test(f.name));
+    const known = H.length ? LS.get('ep_ghsha', {}) : {}, changed = files.filter(f => known[f.name] !== f.sha), recs = [];
+    for (const f of changed){
+      const r = await gh('plays/' + f.name, true);
+      if (f.name === 'history.json.gz'){
+        big = true; toast('Loading your full history…', 60000);
+        const text = await new Response((await r.blob()).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+        for (const p of parseHist(JSON.parse(text))) recs.push(p);
+      } else for (const line of (await r.text()).split('\n')) if (line.trim()) recs.push(JSON.parse(line));
+    }
     if (recs.length) added = await addPlays(recs.filter(p => p && p.t && p.tr));
+    if (big) toast('Your full history is loaded.');
     for (const f of changed) known[f.name] = f.sha;
     LS.set('ep_ghsha', known);
     const newest = recs.reduce((m,p) => Math.max(m, p.t), LS.get('ep_ghlast', 0)); if (newest) LS.set('ep_ghlast', newest);
-  } catch(e){ colErr = e.message || 'The collected plays could not be read.' }
+  } catch(e){ colErr = e.message || 'The collected plays could not be read.'; if (big) toast(colErr, 8000) }
   return added;
 }
 function vCollector(){
   if (demo || acctKey('hist') !== 'hist') return '';
   if (!LS.get('ep_gh', null)) return `<div class="card" style="margin-top:24px"><h3 style="margin-top:0">Hourly collector</h3>
-    <p>Loads the plays your GitHub collector saved while Earprint was closed.</p>
+    <p>Loads your history and new plays from your private GitHub repository, so every device shows the same.</p>
     <form id="ghf"><label for="ghk">GitHub key (read-only)</label><input type="password" id="ghk" autocomplete="off" placeholder="github_pat_…">
     <div class="btns"><button class="btn" type="submit">Connect</button></div></form>
     <p class="note" style="margin-top:12px">The key stays on this device and is sent only to GitHub. SETUP.md explains how to create it.</p></div>`;
@@ -492,7 +501,7 @@ function agg(year){
     if (year !== 'all' && y !== year) continue;
     if (!first) first = p.t; last = p.t;
     if (p.p){ pod += p.ms; continue }
-    plays++; ms += p.ms; if (p.ms < 30000) short++;
+    ms += p.ms; if (p.ms < 30000) short++; else plays++;    // like Spotify, a play counts from 30 seconds
     let a = A.get(p.ar); if (!a){ a = {name:p.ar, ms:0, n:0, first:p.t}; A.set(p.ar, a) } a.ms += p.ms; if (p.ms >= 30000) a.n++;
     const k = p.tr + '\u0001' + p.ar; let t = T.get(k); if (!t){ t = {tr:p.tr, ar:p.ar, n:0, ms:0, u:p.u}; T.set(k, t) } t.ms += p.ms; if (p.ms >= 30000) t.n++;
     Y.set(y, (Y.get(y)||0) + p.ms); M[d.getMonth()] += p.ms; Hr[d.getHours()] += p.ms; Dw[d.getDay()] += p.ms;
@@ -502,7 +511,8 @@ function agg(year){
   const days = [...D.keys()].sort((a,b) => a-b).map(k => Math.round(new Date(Math.floor(k/10000), Math.floor(k/100)%100 - 1, k%100).getTime()/864e5));
   let streak = 0, run = 0, streakEnd = 0;
   days.forEach((d,i) => { run = i && d - days[i-1] === 1 ? run + 1 : 1; if (run > streak){ streak = run; streakEnd = d } });
-  const r = {ms, plays, pod, short, first, last, days:D.size, best, streak, streakEnd,
+  const heard = m => { let n = 0; for (const x of m.values()) if (x.n) n++; return n };
+  const r = {ms, plays, pod, short, nA:heard(A), nT:heard(T), first, last, days:D.size, best, streak, streakEnd,
     artists:[...A.values()].sort((a,b) => b.ms - a.ms), tracks:[...T.values()].sort((a,b) => b.n - a.n || b.ms - a.ms),
     Y:[...Y.entries()].sort((a,b) => a[0]-b[0]), M, Hr, Dw};
   aggMemo.set(year, r);
@@ -631,9 +641,9 @@ function vHistory(){
   const firstOf = g.artists[0];
   return `<section class="sec" id="history"><div class="wrap">
     <h2>Your whole story</h2>
-    <p class="sub">${hasX ? '' : 'Only a start: import your history file to see everything since you joined. So far, '}${plays(H.length)} from ${fmtDate(H[0].t)} to ${fmtDate(H[H.length-1].t)}.${recFrom ? ` Earprint has been adding new plays since ${fmtDate(recFrom.t)}.` : ''}</p>
+    <p class="sub">${hasX ? '' : 'Only a start: import your history file to see everything since you joined. So far, '}${plays(agg('all').plays)} from ${fmtDate(H[0].t)} to ${fmtDate(H[H.length-1].t)}.${recFrom ? ` Earprint has been adding new plays since ${fmtDate(recFrom.t)}.` : ''} A play counts from 30 seconds; shorter ones still add to your hours.</p>
     ${yearChips}
-    <div class="figs">${fig(fmtH(g.ms), 'hours of music', true)}${fig(fmtN(g.plays), 'plays')}${fig(fmtN(g.artists.length), 'artists')}${fig(fmtN(g.tracks.length), 'different songs')}${fig(g.streak + ' days', 'longest daily streak')}${g.pod ? fig(fmtH(g.pod), 'hours of podcasts') : ''}</div>
+    <div class="figs">${fig(fmtH(g.ms), 'hours of music', true)}${fig(fmtN(g.plays), 'plays')}${fig(fmtN(g.nA), 'artists')}${fig(fmtN(g.nT), 'different songs')}${fig(fmtN(g.streak), 'days in a row, your longest streak')}${g.pod ? fig(fmtH(g.pod), 'hours of podcasts') : ''}</div>
     <div class="two">
       <div><h3>Top artists by time</h3>${topA.map((a,i) => row(i, {name:a.name, round:true, sub:plays(a.n) + (hasX ? ' · first heard ' + fmtDate(a.first) : ''), val:fmtH(a.ms) + ' h'})).join('')}${g.artists.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ha">${open.has('ha') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
       <div><h3>Most played songs</h3>${topT.map((t,i) => row(i, {name:t.tr, sub:t.ar, val:fmtN(t.n) + '×', url:t.u && t.u.startsWith('spotify:track:') ? 'https://open.spotify.com/track/' + t.u.split(':')[2] : ''})).join('')}${g.tracks.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ht">${open.has('ht') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
@@ -646,13 +656,13 @@ function vHistory(){
     <div class="figs">
       ${g.best[0] ? fig(fmtH(g.best[1]) + ' h', 'biggest day: ' + fmtDate(dkDate(g.best[0]).getTime())) : ''}
       ${hasX && firstOf ? fig(fmtDate(firstOf.first), 'first play of ' + firstOf.name) : ''}
-      ${hasX ? fig(g.plays ? Math.round(g.short/g.plays*100) + '%' : '—', 'of plays stopped under 30 seconds') : ''}
+      ${hasX ? fig(g.plays + g.short ? Math.round(g.short/(g.plays + g.short)*100) + '%' : '—', 'of songs stopped before 30 seconds') : ''}
       ${fig(fmtN(g.days), 'days with music')}
     </div>
     <div class="btns">
       ${demo ? '' : `<button class="btn" data-act="import">${hasX ? 'Import a newer file' : 'Import history file'}</button><button class="btn ghost" data-act="bjson">Save backup</button><button class="btn ghost" data-act="bcsv">Export spreadsheet (CSV)</button>`}
     </div>
-    ${demo ? '' : `<p class="note" style="margin-top:12px">Your record lives on this device. Save a backup now and then; you can import that backup file here on any device. ${collectorOn() ? 'The hourly collector fills in what you play while Earprint is closed.' : 'Spotify only hands over your last 50 plays, so long breaks leave gaps here.'} A newer history file from Spotify fills any gaps, without duplicates.</p>`}
+    ${demo ? '' : `<p class="note" style="margin-top:12px">${H.length && LS.get('ep_ghsha', {})['history.json.gz'] && collectorOn() ? 'Your full history is stored in your private GitHub repository, and every device with the key loads it.' : 'Your record lives on this device.'} Save a backup now and then; you can import that backup file here on any device. ${collectorOn() ? 'The hourly collector fills in what you play while Earprint is closed.' : 'Spotify only hands over your last 50 plays, so long breaks leave gaps here.'} A newer history file from Spotify fills any gaps, without duplicates.</p>`}
     ${hasX ? '' : `<div style="margin-top:24px">${request}</div>`}
     ${vCollector()}
   </div></section>`;
@@ -738,7 +748,7 @@ app.addEventListener('click', e => {
   else if (a === 'ghoff'){ LS.del('ep_gh'); LS.del('ep_ghsha'); LS.del('ep_ghlast'); colErr = ''; render() }
   else if (a === 'delhist'){
     if (!delArm){ delArm = true; render(); setTimeout(() => { delArm = false; if (mode === 'main') render() }, 5000); return }
-    delArm = false; H = []; aggMemo.clear(); LS.del('ep_ghsha'); idb.del(acctKey('hist')).catch(() => {}); toast('Stored history deleted.'); render();
+    delArm = false; H = []; aggMemo.clear(); LS.del('ep_ghsha'); idb.del(acctKey('hist')).catch(() => {}); toast(collectorOn() ? 'Deleted from this device. It loads again from GitHub unless you remove the key.' : 'Stored history deleted.', 6000); render();
   }
 });
 app.addEventListener('submit', e => {

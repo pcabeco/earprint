@@ -51,13 +51,15 @@ Earprint also saves the plays it sees in Spotify's last-50 list whenever you ope
 
 ## Optional: the hourly collector
 
-A job in the private repository https://github.com/pcabeco/earprint-data saves your new plays every hour, even with your phone and Mac off.
+A job in the private repository https://github.com/pcabeco/earprint-data saves your new plays, even with your phone and Mac off. It is scheduled twice an hour because GitHub skips many scheduled runs.
 
 1. **Spotify:** in your app at https://developer.spotify.com/dashboard, add the redirect URI `http://127.0.0.1:8888/callback`. Copy the **Client secret** from the same page.
 2. **GitHub:** open https://github.com/pcabeco/earprint-data/settings/secrets/actions/new. Name: `SPOTIFY_CLIENT_SECRET`. Secret: the Client secret. Press **Add secret**.
 3. **Mac:** in the `spotify-stats` folder, run `python3 collector/connect.py`, paste the Client secret and approve the access in your browser.
 4. **Try it:** on https://github.com/pcabeco/earprint-data/actions, choose **Collect plays → Run workflow**.
 5. **Phone:** create a key at https://github.com/settings/personal-access-tokens/new. Repository access: **Only select repositories → earprint-data**. Permissions: **Contents: Read-only**. Paste it in Earprint under **Your whole story → Hourly collector**.
+
+6. **Full history on every device:** when Spotify sends your history file, run `python3 collector/share_history.py ~/Downloads/my_spotify_data.zip`. Every device with the key then loads it by itself. IP addresses, countries and device names are left out. Run it again whenever you get a newer file.
 
 Spotify logins last 180 days. When yours expires, the job pauses itself; the README in earprint-data explains how to reconnect.
 

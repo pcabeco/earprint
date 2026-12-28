@@ -29,7 +29,7 @@ Importing again later fills gaps without counting anything twice. Use **Save bac
 
 ## Hourly collector (optional)
 
-A scheduled GitHub Actions job in a separate private repository saves new plays every hour, so nothing depends on opening the app. Earprint reads them with a read-only GitHub key that stays on your device. See [SETUP.md](SETUP.md#optional-the-hourly-collector).
+A scheduled GitHub Actions job in a separate private repository saves new plays every hour, so nothing depends on opening the app. Earprint reads them with a read-only GitHub key that stays on your device. The same repository can hold your full history, so you import it once instead of on every device. See [SETUP.md](SETUP.md#optional-the-hourly-collector).
 
 ## Use it with your own Spotify account
 
@@ -48,6 +48,7 @@ A personal Spotify developer app only works for its owner and a few people they 
 | `index.html` | The whole app: styles, logic and views. No build step, no dependencies |
 | `manifest.webmanifest`, `icon-*.png` | What makes it installable |
 | `collector/connect.py` | Connects the hourly collector to Spotify |
+| `collector/share_history.py` | Puts your full history in the private repository, so every device loads it |
 | `tests/` | Tests for history imports, merging, login renewal and the collector |
 
 Run it locally, then open http://127.0.0.1:8000 (sample data works straight away; a real login also needs `http://127.0.0.1:8000/` as a redirect URI):
