@@ -25,11 +25,64 @@ Spotify's API only returns the last 50 plays. For everything since you joined:
 1. Request **Extended streaming history** at https://www.spotify.com/account/privacy/ and confirm by email. It can take up to 30 days.
 2. In Earprint, go to **Your whole story → Import history file** and pick the zip.
 
-Importing again later fills gaps without counting anything twice. Use **Save backup** now and then, because the history lives only on that device.
+Importing again later fills gaps without counting anything twice. Use **Save backup** now and then, because the history lives only on that device unless you use the collector below.
 
-## Hourly collector (optional)
+## Collector (optional)
 
-A scheduled GitHub Actions job in a separate private repository saves new plays every hour, so nothing depends on opening the app. Earprint reads them with a read-only GitHub key that stays on your device. The same repository can hold your full history, so you import it once instead of on every device. See [SETUP.md](SETUP.md#optional-the-hourly-collector).
+A scheduled GitHub Actions job in a separate private repository saves new plays through the day, so nothing depends on opening the app. It is scheduled twice an hour because GitHub delays or skips some scheduled runs. Earprint reads them with a read-only GitHub key that stays on your device. The same repository can hold your full history, so you import it once instead of on every device. See [SETUP.md](SETUP.md#optional-the-hourly-collector).
+
+## Keeping it running
+
+New plays arrive by themselves. Only these need you now and then:
+
+| When | What you notice | What to do |
+|---|---|---|
+| The GitHub key expires (you chose the date when creating it) | The collector box in Earprint says GitHub no longer accepts the key | [Renew the GitHub key](#renew-the-github-key) |
+| The collector's Spotify login expires, 180 days after connecting | GitHub emails you about a failed run (if Actions notifications are on), and Earprint says there is nothing new for a week | [Reconnect the collector](#reconnect-the-collector) |
+| A device's Spotify login expires, 180 days after logging in there | Earprint shows the login screen | Log in to Spotify again on that device |
+| Once or twice a year, if you like | Nothing | [Refresh the full history](#refresh-the-full-history) |
+
+### Renew the GitHub key
+
+1. Open https://github.com/settings/personal-access-tokens and choose the key you made for Earprint.
+2. Click **Regenerate token**, pick a new expiry date and copy the new key. Its access stays the same, and the old key stops working.
+3. On each device, open Earprint and go to **Your whole story → Hourly collector**. If an old key is still there, tap **Remove key from this device**. Paste the new key and tap **Connect**.
+
+The collector does not use this key, so it keeps saving plays in the meantime.
+
+### Reconnect the collector
+
+You need a computer with Python 3, Git and a copy of this repository.
+
+1. Copy the **Client secret** from your app at https://developer.spotify.com/dashboard. Do not create a new one.
+2. In the folder with this code, run the command below. Paste the Client secret (it stays invisible), press Enter and approve the access in the browser.
+
+   ```bash
+   python3 collector/connect.py
+   ```
+
+3. In the `earprint-data` repository, open **Actions → Collect plays**. Click **Enable workflow** if it is shown, then **Run workflow**.
+
+Do this within a few days, because Spotify only keeps your last 50 plays. Refreshing the full history fills any gap.
+
+If you ever create a new Client secret, first update `SPOTIFY_CLIENT_SECRET` in `earprint-data` under **Settings → Secrets and variables → Actions**, then follow these steps with the new one.
+
+### Refresh the full history
+
+The collector does not see podcasts or skipped songs, and it counts every song at its full length. Spotify's own file corrects that and fills any gaps.
+
+1. Request **Extended streaming history** again at https://www.spotify.com/account/privacy/ and confirm by email.
+2. When the zip arrives, run the command below with the path to it. Every device with the key loads the new history by itself.
+
+   ```bash
+   python3 collector/share_history.py ~/Downloads/my_spotify_data.zip
+   ```
+
+### If new plays stop appearing
+
+Open **Actions → Collect plays** in `earprint-data`. Gaps of a few hours between runs are normal. A failed run says what is wrong; if the workflow is disabled, reconnect the collector.
+
+**Never share or commit** the Client secret, the GitHub key or Spotify's zip file.
 
 ## Use it with your own Spotify account
 
@@ -66,6 +119,6 @@ node --test tests/*.mjs
 ## Known limits
 
 - Spotify no longer gives personal apps popularity scores, audio features or recommendations. Genres appear only if Spotify sends them.
-- The Spotify login lasts 180 days, then you connect again.
+- Spotify logins last 180 days, then you connect again (see [Keeping it running](#keeping-it-running)).
 
 Earprint is a personal project and is not affiliated with Spotify.
