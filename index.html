@@ -418,7 +418,11 @@ async function importFiles(files){
 }
 async function recordRecent(items){
   if (demo || !items || !items.length) return;
-  const recs = items.filter(x => x.track).map(x => ({t:Date.parse(x.played_at), ms:x.track.duration_ms || 0, tr:x.track.name, ar:(x.track.artists||[])[0]?.name || '', al:x.track.album?.name || '', u:x.track.uri || '', s:'a'}));
+  const recs = items.filter(x => x.track).map(x => {
+    const p = {t:Date.parse(x.played_at), ms:x.track.duration_ms || 0, tr:x.track.name, ar:(x.track.artists||[])[0]?.name || '', al:x.track.album?.name || '', u:x.track.uri || '', s:'a'};
+    const aa = x.track.album?.artists?.[0]?.name; if (aa && aa !== p.ar) p.aa = aa;   // album artist, when it differs: keeps one album together
+    return p;
+  });
   try { await addPlays(recs) } catch(e){ H = mergePlays(H, recs); aggMemo.clear() } // could not save: show them anyway
 }
 // ---------- hourly collector ----------
@@ -494,7 +498,7 @@ const backupCSV = () => {
 const dayKey = d => d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
 function agg(year){
   if (aggMemo.has(year)) return aggMemo.get(year);
-  const A = new Map(), T = new Map(), Y = new Map(), M = new Array(12).fill(0), Hr = new Array(24).fill(0), Dw = new Array(7).fill(0), D = new Map();
+  const A = new Map(), T = new Map(), B = new Map(), Y = new Map(), M = new Array(12).fill(0), Hr = new Array(24).fill(0), Dw = new Array(7).fill(0), D = new Map();
   let ms = 0, plays = 0, pod = 0, short = 0, first = 0, last = 0;
   for (const p of H){
     const d = new Date(p.t), y = d.getFullYear();
@@ -504,6 +508,7 @@ function agg(year){
     ms += p.ms; if (p.ms < 30000) short++; else plays++;    // like Spotify, a play counts from 30 seconds
     let a = A.get(p.ar); if (!a){ a = {name:p.ar, ms:0, n:0, first:p.t}; A.set(p.ar, a) } a.ms += p.ms; if (p.ms >= 30000) a.n++;
     const k = p.tr + '\u0001' + p.ar; let t = T.get(k); if (!t){ t = {tr:p.tr, ar:p.ar, n:0, ms:0, u:p.u}; T.set(k, t) } t.ms += p.ms; if (p.ms >= 30000) t.n++;
+    if (p.al){ const aa = p.aa || p.ar, bk = p.al + '\u0001' + aa; let b = B.get(bk); if (!b){ b = {al:p.al, ar:aa, n:0, ms:0}; B.set(bk, b) } b.ms += p.ms; if (p.ms >= 30000) b.n++ }
     Y.set(y, (Y.get(y)||0) + p.ms); M[d.getMonth()] += p.ms; Hr[d.getHours()] += p.ms; Dw[d.getDay()] += p.ms;
     const dk = dayKey(d); D.set(dk, (D.get(dk)||0) + p.ms);
   }
@@ -514,6 +519,7 @@ function agg(year){
   const heard = m => { let n = 0; for (const x of m.values()) if (x.n) n++; return n };
   const r = {ms, plays, pod, short, nA:heard(A), nT:heard(T), first, last, days:D.size, best, streak, streakEnd,
     artists:[...A.values()].sort((a,b) => b.ms - a.ms), tracks:[...T.values()].sort((a,b) => b.n - a.n || b.ms - a.ms),
+    albums:[...B.values()].sort((a,b) => b.ms - a.ms),
     Y:[...Y.entries()].sort((a,b) => a[0]-b[0]), M, Hr, Dw};
   aggMemo.set(year, r);
   return r;
@@ -634,6 +640,9 @@ function vHistory(){
   const recFrom = H.find(p => p.s === 'a');
   const yearChips = `<div class="chips" role="group" aria-label="Year" style="margin:4px 0 14px"><button class="chip" data-act="hy" data-y="all" aria-pressed="${hy === 'all'}">All time</button>${ys.map(y => `<button class="chip" data-act="hy" data-y="${y}" aria-pressed="${hy === y}">${y}</button>`).join('')}</div>`;
   const topA = g.artists.slice(0, open.has('ha') ? 50 : 10), topT = g.tracks.slice(0, open.has('ht') ? 50 : 10);
+  const topB = g.albums.slice(0, open.has('hb') ? 50 : 10), halfB = Math.ceil(topB.length/2);
+  const albumRows = (l, from) => `<div>${l.map((b,i) => row(from + i, {name:b.al, sub:b.ar + ' · ' + plays(b.n), val:fmtH(b.ms) + ' h'})).join('')}</div>`;
+  const albums = topB.length ? `<h3>Top albums by time</h3><div class="two" style="row-gap:0">${albumRows(topB.slice(0, halfB), 0)}${albumRows(topB.slice(halfB), halfB)}</div>${g.albums.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="hb">${open.has('hb') ? 'Show top 10' : 'Show top 50'}</button>` : ''}` : '';
   const over = hy === 'all'
     ? `<h3>Hours per year</h3>${barRows(g.Y.map(([y,v]) => [String(y), v]), fmtH)}`
     : `<h3>Hours per month in ${hy}</h3>${barRows(g.M.map((v,i) => [MONTHS[i], v]), fmtH)}`;
@@ -648,6 +657,7 @@ function vHistory(){
       <div><h3>Top artists by time</h3>${topA.map((a,i) => row(i, {name:a.name, round:true, sub:plays(a.n) + (hasX ? ' · first heard ' + fmtDate(a.first) : ''), val:fmtH(a.ms) + ' h'})).join('')}${g.artists.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ha">${open.has('ha') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
       <div><h3>Most played songs</h3>${topT.map((t,i) => row(i, {name:t.tr, sub:t.ar, val:fmtN(t.n) + '×', url:t.u && t.u.startsWith('spotify:track:') ? 'https://open.spotify.com/track/' + t.u.split(':')[2] : ''})).join('')}${g.tracks.length > 10 ? `<button class="btn ghost sm more" data-act="more" data-k="ht">${open.has('ht') ? 'Show top 10' : 'Show top 50'}</button>` : ''}</div>
     </div>
+    ${albums}
     <div class="cols2">
       <div>${over}</div>
       <div><h3>Your listening clock</h3>${hourCols(g.Hr)}<h3>Days of the week</h3>${barRows(dow, fmtH, 'mint')}</div>

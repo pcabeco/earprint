@@ -9,7 +9,7 @@ A personal dashboard of your Spotify listening, as one web page you can install 
 - **Top artists and songs** for the last 4 weeks, 6 months and 12 months
 - **How your taste is moving:** new obsessions, constants and artists you are drifting away from
 - **Lately:** your last 50 plays, when you listened and what was on repeat
-- **Your whole story:** hours, streaks, top artists and songs for any year, from Spotify's own history file
+- **Your whole story:** hours, streaks, top artists, songs and albums for any year, from Spotify's own history file
 - **Liked songs:** how the library grew and which decades it comes from
 
 ## Where your data goes

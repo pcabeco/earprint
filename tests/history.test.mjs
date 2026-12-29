@@ -167,3 +167,12 @@ test('collector: loads new months once, overlaps with live plays, and reports a 
   status = 401; await h.syncCollector(); assert.match(h.err, /no longer accepts/);
   assert.equal(h.H.length, 4);
 });
+
+test('albums: hours and plays add up, and featured artists do not split an album', async () => {
+  const h = open({}), row = (t, n, al, ar, ms) => ({...ext(t, n, ms), master_metadata_album_album_name: al, master_metadata_album_artist_name: ar});
+  await h.importFiles([file([row(T, 'a', 'Her Loss', 'Drake', 200000), row(T + 1e6, 'b', 'Her Loss', 'Drake', 5000), row(T + 2e6, 'c', 'Encore', 'DJ Snake', 90000), row(T + 3e6, 'd', 'Encore', 'Eminem', 80000)])]);
+  const live = api(T + day, 'e'); live.track.artists[0].name = '21 Savage'; live.track.album = {name: 'Her Loss', artists: [{name: 'Drake'}]};
+  await h.recordRecent([live]);
+  assert.deepEqual(h.agg('all').albums.map(b => [b.al, b.ar, b.n, b.ms]), [['Her Loss', 'Drake', 2, 405000], ['Encore', 'DJ Snake', 1, 90000], ['Encore', 'Eminem', 1, 80000]]);
+  assert.equal(h.agg('all').artists.find(a => a.name === '21 Savage').n, 1);
+});
