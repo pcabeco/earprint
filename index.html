@@ -297,7 +297,7 @@ const topItems = (type, r) => api(`/me/top/${type}?time_range=${r}&limit=50`).ca
 async function refresh(){
   if (busy || mode !== 'main') return;
   if (demo){ toast('Sample data. Connect Spotify to see yours.'); return }
-  busy = true; $('#rf').classList.add('spin'); $('#upd').textContent = 'Updating…';
+  busy = true; picTries.clear(); $('#rf').classList.add('spin'); $('#upd').textContent = 'Updating…';
   try {
     const me = await api('/me');
     await useAccount(me.id);
@@ -550,7 +550,8 @@ const dkDate = k => new Date(Math.floor(k/10000), Math.floor(k/100)%100 - 1, k%1
 // ---------- pictures ----------
 // The history has no pictures, so missing ones are looked up on Spotify, only for rows on screen, and kept on this
 // device. Covers come from Spotify's public preview lookup, which doesn't count towards the app's request limit.
-let PIC = new Map(), picBusy = false, picStop = false;
+let PIC = new Map(), picWorkers = 0, picWait = 0, picGap = 60000;
+const picNow = new Set(), picTries = new Map();
 async function findPic(k, u){
   const id = u.split(':')[2]; let path = 'track/' + id;
   if (k.startsWith('a|')){                // an artist: get their id from one of their songs
@@ -558,28 +559,33 @@ async function findPic(k, u){
     const a = [...(t.artists || []), ...(t.album?.artists || [])].find(x => x.name === k.slice(2)); if (!a) return '';
     path = 'artist/' + a.id;
   }
-  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/' + path));
+  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/' + path), {signal:AbortSignal.timeout(15000)});
   if (!r.ok) throw Object.assign(new Error('No picture'), {status:r.status});
   return (await r.json()).thumbnail_url || '';
 }
-async function loadPics(){
-  if (picBusy || picStop) return;
-  picBusy = true; const mine = PIC;
-  try {
-    for (;;){
-      const want = [...app.querySelectorAll('[data-pic]')].filter(e => !mine.has(e.dataset.pic)).slice(0, 4);
-      if (!want.length || picStop || PIC !== mine) break;
-      const got = {};
-      await Promise.all(want.map(async e => {
-        const k = e.dataset.pic; let v = '';
-        try { v = await findPic(k, e.dataset.u) } catch(err){ if (err.status === 429) picStop = true }
-        mine.set(k, v); if (v) got[k] = v;     // a miss is only remembered until Earprint is reopened
-      }));
-      if (PIC !== mine) break;                 // history deleted meanwhile
-      for (const e of app.querySelectorAll('[data-pic]')){ const v = got[e.dataset.pic]; if (v) e.outerHTML = e.classList.contains('heroph') ? `<img src="${esc(v)}" alt="">` : tile('', v, e.classList.contains('r')) }
-      if (Object.keys(got).length) await idb.update('pics', old => ({...old, ...got})).catch(() => {});
+// Four at a time. The lookup times out now and then, so a failed one is tried again, up to 5 times per refresh.
+function loadPics(){ while (picWorkers < 4){ picWorkers++; picWork().finally(() => picWorkers--) } }
+async function picWork(){
+  await null;
+  const mine = PIC, next = () => Date.now() < picWait ? null : [...app.querySelectorAll('[data-pic]')].find(e => { const k = e.dataset.pic; return !mine.has(k) && !picNow.has(k) && (picTries.get(k) || 0) < 5 });
+  for (let e; mine === PIC && (e = next());){
+    const k = e.dataset.pic, n = (picTries.get(k) || 0) + 1; let v;
+    picNow.add(k);
+    try { v = await findPic(k, e.dataset.u) }
+    catch(err){
+      if (err.status === 400 || err.status === 404) v = '';       // Spotify has no such song or artist any more
+      else {
+        picTries.set(k, err.auth ? 5 : n);
+        if (err.status === 429){ picWait = Date.now() + picGap; setTimeout(loadPics, picGap + 100); picGap *= 2 }   // asked to slow down
+        else await sleep(n * 1000);
+      }
     }
-  } finally { picBusy = false }
+    finally { picNow.delete(k) }
+    if (v === undefined || mine !== PIC) continue;                // failed, or history deleted meanwhile
+    mine.set(k, v); if (!v) continue;
+    for (const x of app.querySelectorAll('[data-pic]')) if (x.dataset.pic === k) x.outerHTML = x.classList.contains('heroph') ? `<img src="${esc(v)}" alt="">` : tile('', v, x.classList.contains('r'));
+    await idb.update('pics', old => ({...old, [k]:v})).catch(() => {});
+  }
 }
 
 // ---------- views ----------

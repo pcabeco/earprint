@@ -214,3 +214,22 @@ test('albums with the same name keep their own artist and song link', async () =
   await h.importFiles([file([row(0, 'A'), row(1, 'B')])]);
   assert.deepEqual(h.agg('all').albums.map(b => [b.ar, b.u]).sort(), [['A', 'spotify:track:A'], ['B', 'spotify:track:B']]);
 });
+
+test('pictures: a failed lookup is tried again without reopening, and a missing one is not', async () => {
+  const saved = {}, asked = {}, els = [];
+  const el = k => ({dataset: {pic: 'b|' + k + '|x', u: 'spotify:track:' + k}, classList: {contains: () => false}, set outerHTML(v){ els.splice(els.indexOf(this), 1); saved.html = (saved.html || 0) + 1 }});
+  for (let i = 0; i < 30; i++) els.push(el('s' + i)); els.push(el('gone'));
+  const fetch = async u => { const id = decodeURIComponent(u).split('/').pop(); asked[id] = (asked[id] || 0) + 1;
+    if (id === 'gone') return {ok: false, status: 404};
+    if (id === 's3' && asked[id] < 3) throw new TypeError('Failed to fetch');
+    if (id === 's9') return {ok: false, status: 504};
+    return {ok: true, json: async () => ({thumbnail_url: 'pic-' + id})} };
+  const load = new Function('fetch', 'app', 'idb', `const sleep=()=>new Promise(r=>setImmediate(r)),esc=String,tile=()=>'';${cut('// ---------- pictures', '// ---------- views')};return loadPics`)
+    (fetch, {querySelectorAll: () => [...els]}, {update: async (k, f) => { saved[k] = f(saved[k]) }});
+  load(); load();
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(Object.keys(saved.pics).length, 29);
+  assert.equal(saved.pics['b|s3|x'], 'pic-s3');
+  assert.deepEqual([asked.s0, asked.s3, asked.s9, asked.gone], [1, 3, 5, 1]);
+  assert.deepEqual(els.map(e => e.dataset.pic), ['b|s9|x', 'b|gone|x']);
+});
