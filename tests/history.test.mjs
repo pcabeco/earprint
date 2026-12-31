@@ -176,3 +176,22 @@ test('albums: hours and plays add up, and featured artists do not split an album
   assert.deepEqual(h.agg('all').albums.map(b => [b.al, b.ar, b.n, b.ms]), [['Her Loss', 'Drake', 2, 405000], ['Encore', 'DJ Snake', 1, 90000], ['Encore', 'Eminem', 1, 80000]]);
   assert.equal(h.agg('all').artists.find(a => a.name === '21 Savage').n, 1);
 });
+
+test('whole albums: one hit cannot carry an album, and small samples are left out', async () => {
+  const h = open({}), rows = []; let t = T;
+  const add = (al, tr, times) => { for (let i = 0; i < times; i++) rows.push({...ext(t += 3e5, tr, 100000), master_metadata_album_album_name: al}) };
+  ['a', 'b', 'c', 'd', 'e'].forEach(s => add('Whole', s, 10));
+  add('Hit', 'hit', 200); ['f', 'g', 'h', 'i'].forEach(s => add('Hit', s, 5));
+  add('Four songs', 'w', 50); ['x', 'y', 'z'].forEach(s => add('Four songs', s, 50));
+  await h.importFiles([file(rows)]);
+  const g = h.agg('all');
+  assert.deepEqual(g.albums.map(b => b.al), ['Hit', 'Four songs', 'Whole'], 'total hours');
+  assert.deepEqual(g.wholes.map(b => [b.al, b.whole, b.heard]), [['Whole', 5e6, 5], ['Hit', 3e6, 5]]);
+  assert.equal(g.albums[0].top, 'hit');
+});
+
+test('recent periods only count recent days', async () => {
+  const h = open({}), now = Date.now();
+  await h.importFiles([file([ext(now - 200 * day, 'old'), ext(now - 20 * day, 'month'), ext(now - day, 'week')])]);
+  assert.deepEqual(['7d', '4w', '6m', '12m', 'all'].map(k => h.agg(k).plays), [1, 2, 2, 3, 3]);
+});

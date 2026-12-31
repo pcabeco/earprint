@@ -6,11 +6,14 @@ A personal dashboard of your Spotify listening, as one web page you can install 
 
 ## What it shows
 
-- **Top artists and songs** for the last 4 weeks, 6 months and 12 months
-- **How your taste is moving:** new obsessions, constants and artists you are drifting away from
-- **Lately:** your last 50 plays, when you listened and what was on repeat
-- **Your whole story:** hours, streaks, top artists, songs and albums for any year, from Spotify's own history file
-- **Liked songs:** how the library grew and which decades it comes from
+- **Now:** your week in numbers, your last plays, and which artists are rising or fading
+- **Top:** artists, songs and albums for the last 4 weeks, 6 months, year, all time or any single year
+- **Story:** hours, streaks, listening habits and milestones, for all time or any year
+- **Settings:** your history file, backups, the collector and your account
+
+Albums rank in two ways. **Total hours** simply adds up the time. **Whole albums** rewards listening to the whole thing: each song counts for at most twice the album's typical (median) song, and an album needs at least 5 songs you have played.
+
+Without your full history, recent artists and songs use Spotify's own rankings instead.
 
 ## Where your data goes
 
@@ -23,7 +26,7 @@ It asks Spotify for read-only access, so it cannot change your account or contro
 Spotify's API only returns the last 50 plays. For everything since you joined:
 
 1. Request **Extended streaming history** at https://www.spotify.com/account/privacy/ and confirm by email. It can take up to 30 days.
-2. In Earprint, go to **Your whole story → Import history file** and pick the zip.
+2. In Earprint, go to **Settings → Import history file** and pick the zip.
 
 Importing again later fills gaps without counting anything twice. Use **Save backup** now and then, because the history lives only on that device unless you use the collector below.
 
@@ -46,7 +49,7 @@ New plays arrive by themselves. Only these need you now and then:
 
 1. Open https://github.com/settings/personal-access-tokens and choose the key you made for Earprint.
 2. Click **Regenerate token**, pick a new expiry date and copy the new key. Its access stays the same, and the old key stops working.
-3. On each device, open Earprint and go to **Your whole story → Hourly collector**. If an old key is still there, tap **Remove key from this device**. Paste the new key and tap **Connect**.
+3. On each device, open Earprint and go to **Settings → Hourly collector**. If an old key is still there, tap **Remove key from this device**. Paste the new key and tap **Connect**.
 
 The collector does not use this key, so it keeps saving plays in the meantime.
 
@@ -118,7 +121,7 @@ node --test tests/*.mjs
 
 ## Known limits
 
-- Spotify no longer gives personal apps popularity scores, audio features or recommendations. Genres appear only if Spotify sends them.
+- Spotify no longer gives personal apps popularity scores, audio features or recommendations.
 - Spotify logins last 180 days, then you connect again (see [Keeping it running](#keeping-it-running)).
 
 Earprint is a personal project and is not affiliated with Spotify.
