@@ -195,3 +195,22 @@ test('recent periods only count recent days', async () => {
   await h.importFiles([file([ext(now - 200 * day, 'old'), ext(now - 20 * day, 'month'), ext(now - day, 'week')])]);
   assert.deepEqual(['7d', '4w', '6m', '12m', 'all'].map(k => h.agg(k).plays), [1, 2, 2, 3, 3]);
 });
+
+const pictures = (api, fetch) => new Function('api', 'fetch', cut('// ---------- pictures', '// ---------- views') + 'return findPic')(api, fetch);
+
+test('pictures: covers skip the login, artists are matched by name', async () => {
+  const asked = [], fetch = async u => { asked.push(decodeURIComponent(u)); return {ok: true, json: async () => ({thumbnail_url: 'pic'})} };
+  let calls = 0; const api = async () => { calls++; return {artists: [{name: 'Guest', id: 'g'}], album: {artists: [{name: 'Main', id: 'm'}]}} };
+  const find = pictures(api, fetch);
+  assert.equal(await find('b|Album|Main', 'spotify:track:1'), 'pic');
+  assert.equal(calls, 0);
+  assert.equal(await find('a|Main', 'spotify:track:1'), 'pic');
+  assert.equal(await find('a|Nobody', 'spotify:track:1'), '');
+  assert.deepEqual(asked.map(u => u.split('open.spotify.com/').pop()), ['track/1', 'artist/m']);
+});
+
+test('albums with the same name keep their own artist and song link', async () => {
+  const h = open({}), row = (i, ar) => ({...ext(T + i * day, 's' + i), master_metadata_album_artist_name: ar, master_metadata_album_album_name: 'Greatest Hits', spotify_track_uri: 'spotify:track:' + ar});
+  await h.importFiles([file([row(0, 'A'), row(1, 'B')])]);
+  assert.deepEqual(h.agg('all').albums.map(b => [b.ar, b.u]).sort(), [['A', 'spotify:track:A'], ['B', 'spotify:track:B']]);
+});

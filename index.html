@@ -188,9 +188,10 @@ const idb = (() => {
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 const hue = s => { let h = 0; for (const c of String(s||'')) h = (h*31 + c.charCodeAt(0)) >>> 0; return h % 360 };
 const imgOf = (imgs, small) => { if (!imgs || !imgs.length) return ''; if (!small) return imgs[0].url; return (imgs.filter(i => (i.width||300) >= 96).pop() || imgs[0]).url };
-const tile = (name, img, round) => img
+// find = {k, u}: when there is no picture yet, loadPics() looks it up under key k from track u.
+const tile = (name, img, round, find) => img
   ? `<img class="th${round?' r':''}" src="${esc(img)}" alt="" loading="lazy" width="48" height="48">`
-  : `<span class="th${round?' r':''}" style="--h:${hue(name)}" aria-hidden="true">${esc((String(name||'?').trim()[0]||'?').toUpperCase())}</span>`;
+  : `<span class="th${round?' r':''}" style="--h:${hue(name)}"${find && /^spotify:track:/.test(find.u) ? ` data-pic="${esc(find.k)}" data-u="${esc(find.u)}"` : ''} aria-hidden="true">${esc((String(name||'?').trim()[0]||'?').toUpperCase())}</span>`;
 const plays = n => fmtN(n) + (n === 1 ? ' play' : ' plays');
 const fmtN = n => Math.round(n).toLocaleString();
 const fmtH = ms => { const h = ms/3.6e6; return h >= 100 ? fmtN(h) : h >= 10 ? h.toFixed(0) : h.toFixed(1) };
@@ -205,7 +206,7 @@ const toast = (m, ms=3500) => { const t = $('#toast'); t.textContent = m; t.clas
 const row = (i, o) => {
   const tag = o.url ? 'a' : 'div';
   const href = o.url ? ` href="${esc(o.url)}" target="_blank" rel="noopener"` : '';
-  return `<${tag} class="row"${href}><span class="n">${i+1}</span>${tile(o.name,o.img,o.round)}<span class="tx"><b>${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span>${o.val ? `<em>${esc(o.val)}</em>` : '<span></span>'}</${tag}>`;
+  return `<${tag} class="row"${href}><span class="n">${i+1}</span>${tile(o.name, o.img, o.round, o.find)}<span class="tx"><b>${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span>${o.val ? `<em>${esc(o.val)}</em>` : '<span></span>'}</${tag}>`;
 };
 const barRows = (rows, fmt, cls='') => { const m = Math.max(1, ...rows.map(r => r[1])); return `<div class="bars ${cls}">${rows.map(([l,v]) => `<div class="br"><span>${esc(l)}</span><div class="bar"><i style="width:${(v/m*100).toFixed(1)}%"></i></div><b>${esc(fmt(v))}</b></div>`).join('')}</div>` };
 const hourCols = arr => { const m = Math.max(1, ...arr); return `<div class="cols" role="img" aria-label="Listening by hour of day">${arr.map(v => `<i style="height:${Math.max(1.5, v/m*100).toFixed(1)}%"></i>`).join('')}</div><div class="axis"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span></div>` };
@@ -520,16 +521,16 @@ function agg(year){
     if (!first) first = p.t; last = p.t;
     if (p.p){ pod += p.ms; continue }
     ms += p.ms; if (p.ms < 30000) short++; else plays++;    // like Spotify, a play counts from 30 seconds
-    let a = A.get(p.ar); if (!a){ a = {name:p.ar, ms:0, n:0, first:p.t}; A.set(p.ar, a) } a.ms += p.ms; if (p.ms >= 30000) a.n++;
-    const k = p.tr + '\u0001' + p.ar; let t = T.get(k); if (!t){ t = {tr:p.tr, ar:p.ar, n:0, ms:0, u:p.u}; T.set(k, t) } t.ms += p.ms; if (p.ms >= 30000) t.n++;
-    if (p.al){ const aa = p.aa || p.ar, bk = p.al + '\u0001' + aa; let b = B.get(bk); if (!b){ b = {al:p.al, ar:aa, n:0, ms:0, songs:new Map()}; B.set(bk, b) } b.ms += p.ms; if (p.ms >= 30000) b.n++;
+    let a = A.get(p.ar); if (!a){ a = {name:p.ar, ms:0, n:0, first:p.t, u:''}; A.set(p.ar, a) } a.ms += p.ms; if (p.u) a.u = p.u; if (p.ms >= 30000) a.n++;
+    const k = p.tr + '\u0001' + p.ar; let t = T.get(k); if (!t){ t = {tr:p.tr, ar:p.ar, n:0, ms:0, u:''}; T.set(k, t) } t.ms += p.ms; if (p.u) t.u = p.u; if (p.ms >= 30000) t.n++;
+    if (p.al){ const aa = p.aa || p.ar, bk = p.al + '\u0001' + aa; let b = B.get(bk); if (!b){ b = {al:p.al, ar:aa, n:0, ms:0, u:'', songs:new Map()}; B.set(bk, b) } b.ms += p.ms; if (p.u) b.u = p.u; if (p.ms >= 30000) b.n++;
       let x = b.songs.get(p.tr); if (!x){ x = {ms:0, n:0}; b.songs.set(p.tr, x) } x.ms += p.ms; if (p.ms >= 30000) x.n++ }
     Y.set(y, (Y.get(y)||0) + p.ms); M[d.getMonth()] += p.ms; Hr[d.getHours()] += p.ms; Dw[d.getDay()] += p.ms;
     const dk = dayKey(d); D.set(dk, (D.get(dk)||0) + p.ms);
   }
   const albums = [...B.values()].map(b => {
     let top = '', topMs = 0, heard = 0; for (const [n,x] of b.songs){ if (x.n) heard++; if (x.ms > topMs){ topMs = x.ms; top = n } }
-    return {al:b.al, ar:b.ar, n:b.n, ms:b.ms, heard, top, share:b.ms ? topMs/b.ms : 0, whole:wholeMs(b.songs)};
+    return {al:b.al, ar:b.ar, u:b.u, n:b.n, ms:b.ms, heard, top, share:b.ms ? topMs/b.ms : 0, whole:wholeMs(b.songs)};
   });
   let best = [0,0]; for (const [k,v] of D) if (v > best[1]) best = [k,v];
   const days = [...D.keys()].sort((a,b) => a-b).map(k => Math.round(new Date(Math.floor(k/10000), Math.floor(k/100)%100 - 1, k%100).getTime()/864e5));
@@ -546,6 +547,41 @@ function agg(year){
 const years = () => { const s = new Set(); for (const p of H) s.add(new Date(p.t).getFullYear()); return [...s].sort((a,b) => b-a) };
 const dkDate = k => new Date(Math.floor(k/10000), Math.floor(k/100)%100 - 1, k%100);
 
+// ---------- pictures ----------
+// The history has no pictures, so missing ones are looked up on Spotify, only for rows on screen, and kept on this
+// device. Covers come from Spotify's public preview lookup, which doesn't count towards the app's request limit.
+let PIC = new Map(), picBusy = false, picStop = false;
+async function findPic(k, u){
+  const id = u.split(':')[2]; let path = 'track/' + id;
+  if (k.startsWith('a|')){                // an artist: get their id from one of their songs
+    const t = await api('/tracks/' + id);
+    const a = [...(t.artists || []), ...(t.album?.artists || [])].find(x => x.name === k.slice(2)); if (!a) return '';
+    path = 'artist/' + a.id;
+  }
+  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/' + path));
+  if (!r.ok) throw Object.assign(new Error('No picture'), {status:r.status});
+  return (await r.json()).thumbnail_url || '';
+}
+async function loadPics(){
+  if (picBusy || picStop) return;
+  picBusy = true; const mine = PIC;
+  try {
+    for (;;){
+      const want = [...app.querySelectorAll('[data-pic]')].filter(e => !mine.has(e.dataset.pic)).slice(0, 4);
+      if (!want.length || picStop || PIC !== mine) break;
+      const got = {};
+      await Promise.all(want.map(async e => {
+        const k = e.dataset.pic; let v = '';
+        try { v = await findPic(k, e.dataset.u) } catch(err){ if (err.status === 429) picStop = true }
+        mine.set(k, v); if (v) got[k] = v;     // a miss is only remembered until Earprint is reopened
+      }));
+      if (PIC !== mine) break;                 // history deleted meanwhile
+      for (const e of app.querySelectorAll('[data-pic]')){ const v = got[e.dataset.pic]; if (v) e.outerHTML = e.classList.contains('heroph') ? `<img src="${esc(v)}" alt="">` : tile('', v, e.classList.contains('r')) }
+      if (Object.keys(got).length) await idb.update('pics', old => ({...old, ...got})).catch(() => {});
+    }
+  } finally { picBusy = false }
+}
+
 // ---------- views ----------
 function render(){
   setUpd();
@@ -554,6 +590,7 @@ function render(){
   document.body.classList.toggle('hasnav', !nav.hidden);
   for (const b of nav.querySelectorAll('button')) b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   app.innerHTML = mode === 'setup' ? vSetup() : mode === 'login' ? vLogin() : mode === 'main' ? vMain() : '<div class="center"><p class="muted">Loading…</p></div>';
+  if (mode === 'main') loadPics();
 }
 function go(t){ tab = t; render(); scrollTo(0,0) }
 function vSetup(){
@@ -590,11 +627,11 @@ const upToDate = () => hasFull() && (demo || collectorOn() || H.some(p => p.s ==
 const spot = (kind, r) => S.top?.[kind]?.[r]?.items || [];
 // Pictures come only with Spotify's own lists, so look them up by name for our rankings.
 function pics(){
-  const a = new Map(), t = new Map(), b = new Map(), put = (m,k,v) => { if (v && !m.has(k)) m.set(k, v) };
-  const song = x => { if (!x) return; const ar = x.artists?.[0]?.name, img = imgOf(x.album?.images, true); put(t, x.name + '|' + ar, img); put(b, x.album?.name, img) };
+  const a = new Map(), t = new Map(), b = new Map(), or = (m,kind) => ({get: k => m.get(k) || PIC.get(kind + k)}), put = (m,k,v) => { if (v && !m.has(k)) m.set(k, v) };
+  const song = x => { if (!x) return; const ar = x.artists?.[0]?.name, img = imgOf(x.album?.images, true); put(t, x.name + '|' + ar, img); put(b, x.album?.name + '|' + x.album?.artists?.[0]?.name, img) };
   for (const [r] of RANGES){ spot('artists', r).forEach(x => put(a, x.name, imgOf(x.images, true))); spot('tracks', r).forEach(song) }
   (S.recent?.items || []).forEach(x => song(x.track));
-  return {a, t, b};
+  return {a:or(a, 'a|'), t:or(t, 't|'), b:or(b, 'b|')};
 }
 const seg = (act, cur, opts, label) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k,l]) => `<button data-act="${act}" data-v="${k}" aria-pressed="${String(cur) === k}">${l}</button>`).join('')}</div>`;
 const yearPick = (id, cur) => { const ys = years(); return ys.length < 2 ? '' : `<select id="${id}" class="pick${typeof cur === 'number' ? ' on' : ''}" aria-label="Pick a year"><option value="">Year</option>${ys.map(y => `<option value="${y}"${y === cur ? ' selected' : ''}>${y}</option>`).join('')}</select>` };
@@ -602,8 +639,8 @@ const yearPick = (id, cur) => { const ys = years(); return ys.length < 2 ? '' : 
 // ----- Now -----
 function vNowTab(){
   const own = upToDate(), a = own ? agg('4w').artists[0] : spot('artists','short_term')[0];
-  const full = a && RANGES.map(([r]) => spot('artists', r).find(x => x.name === a.name)).find(Boolean), img = imgOf(full?.images);
-  return `<section class="hero" style="--h:${hue(a?.name)}">${img ? `<img src="${esc(img)}" alt="">` : `<div class="heroph" aria-hidden="true">${esc((a?.name||'·')[0])}</div>`}
+  const full = a && RANGES.map(([r]) => spot('artists', r).find(x => x.name === a.name)).find(Boolean), img = imgOf(full?.images) || PIC.get('a|' + a?.name);
+  return `<section class="hero" style="--h:${hue(a?.name)}">${img ? `<img src="${esc(img)}" alt="">` : `<div class="heroph"${a?.u ? ` data-pic="${esc('a|' + a.name)}" data-u="${esc(a.u)}"` : ''} aria-hidden="true">${esc((a?.name||'·')[0])}</div>`}
     <div class="hcap wrap"><p>Your #1 artist · last 4 weeks</p><h1>${esc(a ? a.name : 'Not enough listening yet')}</h1></div></section>
     ${vAlert()}${vPlaying()}${vWeek(own)}${vLast()}${vShift()}`;
 }
@@ -660,13 +697,13 @@ function vTop(){
       : spot('tracks', r).map(t => ({name:t.name, img:imgOf(t.album?.images, true), sub:(t.artists||[]).map(a => a.name).join(', '), url:t.external_urls?.spotify}));
   } else {
     const g = agg(when), url = u => u && u.startsWith('spotify:track:') ? 'https://open.spotify.com/track/' + u.split(':')[2] : '';
-    if (what === 'artists'){ note = 'By hours listened.'; rows = g.artists.slice(0, 50).map(a => ({name:a.name, img:P.a.get(a.name), round:true, sub:plays(a.n), val:fmtH(a.ms) + ' h'})) }
-    else if (what === 'songs'){ note = 'By number of plays of 30 seconds or more.'; rows = g.tracks.filter(t => t.n).slice(0, 50).map(t => ({name:t.tr, img:P.t.get(t.tr + '|' + t.ar), sub:t.ar, val:fmtN(t.n) + '×', url:url(t.u)})) }
+    if (what === 'artists'){ note = 'By hours listened.'; rows = g.artists.slice(0, 50).map(a => ({name:a.name, img:P.a.get(a.name), find:{k:'a|' + a.name, u:a.u}, round:true, sub:plays(a.n), val:fmtH(a.ms) + ' h'})) }
+    else if (what === 'songs'){ note = 'By number of plays of 30 seconds or more.'; rows = g.tracks.filter(t => t.n).slice(0, 50).map(t => ({name:t.tr, img:P.t.get(t.tr + '|' + t.ar), find:{k:'t|' + t.tr + '|' + t.ar, u:t.u}, sub:t.ar, val:fmtN(t.n) + '×', url:url(t.u)})) }
     else if (whole){
       note = 'Albums you play all the way through rank higher. Each song counts for at most twice the album\'s typical song, so one hit can\'t carry it.';
       empty = 'No album with 5 or more songs played in this period. Try a longer one.';
-      rows = g.wholes.slice(0, 50).map(b => ({name:b.al, img:P.b.get(b.al), sub:b.ar + ' · ' + b.heard + ' songs', val:fmtH(b.whole) + ' h'}));
-    } else { note = 'By total hours, even if it is all one song.'; rows = g.albums.slice(0, 50).map(b => ({name:b.al, img:P.b.get(b.al), sub:b.ar + ' · ' + (b.share > .5 && b.heard > 1 ? 'mostly ' + b.top : b.heard + (b.heard === 1 ? ' song' : ' songs')), val:fmtH(b.ms) + ' h'})) }
+      rows = g.wholes.slice(0, 50).map(b => ({name:b.al, img:P.b.get(b.al + '|' + b.ar), find:{k:'b|' + b.al + '|' + b.ar, u:b.u}, sub:b.ar + ' · ' + b.heard + ' songs', val:fmtH(b.whole) + ' h'}));
+    } else { note = 'By total hours, even if it is all one song.'; rows = g.albums.slice(0, 50).map(b => ({name:b.al, img:P.b.get(b.al + '|' + b.ar), find:{k:'b|' + b.al + '|' + b.ar, u:b.u}, sub:b.ar + ' · ' + (b.share > .5 && b.heard > 1 ? 'mostly ' + b.top : b.heard + (b.heard === 1 ? ' song' : ' songs')), val:fmtH(b.ms) + ' h'})) }
   }
   const shown = rows.slice(0, open.has('top') ? 50 : 10), half = Math.ceil(shown.length/2), part = (l, from) => `<div>${l.map((x,i) => row(from + i, x)).join('')}</div>`;
   return `<section class="sec first"><div class="wrap"><h2>Your top ${what}</h2>
@@ -786,7 +823,7 @@ app.addEventListener('click', e => {
   else if (a === 'ghoff'){ LS.del('ep_gh'); LS.del('ep_ghsha'); LS.del('ep_ghlast'); colErr = ''; render() }
   else if (a === 'delhist'){
     if (!delArm){ delArm = true; render(); setTimeout(() => { delArm = false; if (mode === 'main') render() }, 5000); return }
-    delArm = false; H = []; aggMemo.clear(); LS.del('ep_ghsha'); idb.del(acctKey('hist')).catch(() => {}); toast(collectorOn() ? 'Deleted from this device. It loads again from GitHub unless you remove the key.' : 'Stored history deleted.', 6000); render();
+    delArm = false; H = []; aggMemo.clear(); PIC = new Map(); LS.del('ep_ghsha'); idb.del(acctKey('hist')).catch(() => {}); idb.del('pics').catch(() => {}); toast(collectorOn() ? 'Deleted from this device. It loads again from GitHub unless you remove the key.' : 'Stored history deleted.', 6000); render();
   }
 });
 app.addEventListener('change', e => {
@@ -824,6 +861,7 @@ setInterval(setUpd, 30000);
 // ---------- start ----------
 (async () => {
   H = (await idb.get(acctKey('hist')).catch(() => null)) || [];
+  PIC = new Map(Object.entries((await idb.get('pics').catch(() => null)) || {}));
   try { await handleCallback() } catch(e){ toast(e.message, 6000) }
   const tok = LS.get('ep_tok', null);
   if (!tok){ mode = clientId() ? 'login' : 'setup'; render(); return }

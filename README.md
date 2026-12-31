@@ -13,6 +13,8 @@ A personal dashboard of your Spotify listening, as one web page you can install 
 
 Albums rank in two ways. **Total hours** simply adds up the time. **Whole albums** rewards listening to the whole thing: each song counts for at most twice the album's typical (median) song, and an album needs at least 5 songs you have played.
 
+Your history file has no pictures, so Earprint looks up missing covers and artist photos on Spotify, a few at a time, and keeps them on your device.
+
 Without your full history, recent artists and songs use Spotify's own rankings instead.
 
 ## Where your data goes
